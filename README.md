@@ -1,0 +1,195 @@
+# Pickup All (PickupAll) 1.0.0
+
+Walk near gathering points, items on the ground, glowing monster drops, tracks and insect spots, and they are picked up automatically. Items that do not fit in your pouch are left where they are.
+
+## What it does
+
+- When your hunter comes near, the mod picks up gathering points and items on the ground, glowing monster drops (including Wyvern Tears), tracks, and insect spots such as Flashfly and Thunderbug spots.
+- Items go into your pouch as after a hand pickup. No pickup animation is played. Gathering points with several gathers, such as mining outcrops and bone piles, are emptied at once (only the common kinds of gathering points).
+- Before each gather it checks your pouch. An item at its carry limit, a gather that would not fit completely, and a new item when the pouch has no free slot are left at the point. So normally no gather is wasted, and this mod never opens the game's "replace an item" window.
+- It works only for your own hunter, and only in quests and expeditions. It does nothing in Astera, Seliana, your room or the training area.
+
+## Requirements
+
+- Monster Hunter: World: Iceborne (PC / Steam), game version 15.23 (build 421810).
+- SharpPluginLoader 2.0.0 (https://github.com/Fexty12573/SharpPluginLoader) and the .NET 8 runtime. With another version of SharpPluginLoader some features may switch themselves off.
+
+## Installation
+
+1. Install SharpPluginLoader 2.0.0 first.
+2. Extract the zip into the game folder (the folder that contains `MonsterHunterWorld.exe`), so that `nativePC\plugins\CSharp\PickupAll\PickupAll.dll` exists.
+3. The config file `nativePC\plugins\CSharp\PickupAll\PickupAll.json` is created on the first start. Edit it while the game is closed.
+
+## Usage
+
+It works as soon as it is installed; no keys are needed. To turn it off, set `Enabled` to `false`.
+
+## Settings
+
+Distances are in metres, times in seconds.
+
+| Setting | Default | Description |
+|---|---|---|
+| `Name` | `"PickupAll"` | Config name used by SharpPluginLoader. Do not change. |
+| `Version` | `"3"` | Format number of the config file, not the mod version. Do not change. |
+| `Enabled` | `true` | `false` turns the mod off. |
+| `ReadOnly` | `false` | `true` picks up nothing; it only counts the points near you and writes them to the log (with `WriteLog` on). |
+| `PickDrops` | `true` | Pick up glowing monster drops. |
+| `PickTracks` | `true` | Pick up tracks. |
+| `PickGathering` | `true` | Pick up gathering points and items on the ground. |
+| `PickInsects` | `true` | Pick up insect spots (and a glowing crab on some special quest maps). |
+| `DropRangeMeters` | `15` | Range for glowing drops (0.5 to 50). |
+| `TrackRangeMeters` | `15` | Range for tracks (0.5 to 50). |
+| `GatherRangeMeters` | `4` | Range for gathering points and items on the ground (0.5 to 50). |
+| `InsectRangeMeters` | `4` | Range for insect spots (0.5 to 50). |
+| `MaxHeightMeters` | `5` | Largest height difference between your hunter and a point (0.5 to 50). |
+| `TakeAllGathers` | `true` | Take every gather left of a gathering point at once. `false` takes one gather per pickup. |
+| `SkipItemIds` | `[]` | Item numbers (the game's internal item ids) that are never picked up. Empty: nothing is skipped. |
+| `SoloOnly` | `false` | `true` picks up only while no other hunter is in your stage and at most one member is in the quest session. See "Multiplayer". |
+| `MultiplayerMinSeconds` | `0.25` | Only with `SoloOnly` off: shortest time between two pickups in multiplayer (0.05 to 10). |
+| `MultiplayerSkipShared` | `true` | Only with `SoloOnly` off: in multiplayer, leave objects shared by the whole team to the team. |
+| `RespectPickupTiming` | `false` | `true` picks up only when your current action would let the game offer a pickup (not in the middle of an attack); the automatic pouch reset waits in the same way. With `false` it also picks up during attacks. |
+| `MinSecondsBetweenPickups` | `0.1` | Shortest time between two pickups (0.02 to 10). |
+| `MaxPicksPerPoint` | `5` | A point that is still there after this many pickups in a row, and after more pickups than it had gathers, is left alone for the rest of the stage (1 to 100). |
+| `AutoPouchReset` | `true` | With PouchResetKey installed: when the item pouch is full, put the pouch back to its starting contents, as PouchResetKey's key does. See "Works well with". Without PouchResetKey this does nothing. |
+| `AutoPouchResetSeconds` | `10` | Shortest time between two automatic resets (3 to 600). |
+| `AutoPouchResetMaxPerStage` | `30` | Largest number of automatic resets per stage (1 to 1000). |
+| `AutoPouchResetChat` | `true` | Let PouchResetKey show its chat message after an automatic reset. `false` resets quietly. |
+| `WriteLog` | `false` | `true` writes every pickup, and every point that was left and why, to the mod's own log file in `nativePC\plugins\CSharp\PickupAll\logs`. A new file is made at every game start; old files are not deleted. With `false` no log file or folder is created. |
+| `DumpKey` | `"End"` | Only with `WriteLog` on: writes the pickup points within `DumpRangeMeters` to the log (while the game window is in front and Ctrl is not held). `""` means no key. Key names: `End`, `Home`, `Insert`, `Delete`, `PageUp`, `PageDown`, `Pause`, `F1`-`F12`, `NumPad0`-`NumPad9`, `A`-`Z`, `0`-`9`. |
+| `RangeMeters` | `15` | Log only: points within this distance are counted in the summary lines (1 to 100). |
+| `DumpRangeMeters` | `30` | Log only: range of the `DumpKey` list (1 to 200). |
+| `EntriesPerFrame` | `32` | How many entries of the game's list of objects with a button prompt are read per frame (8 to 512). A higher number finds points sooner but costs more time per frame; gathering points, drops and insect spots within reach are checked every frame anyway. |
+| `SummarySeconds` | `10` | Log only: shortest time between two summary lines (1 to 600). |
+| `HeartbeatSeconds` | `120` | Log only: a summary line at least this often (10 to 3600). |
+| `SettleSeconds` | `3` | Time to wait after a stage change, or after your hunter is created again, before picking up (0.5 to 30). |
+| `FieldStages` | `[101, 102, 103, 104, 105, 106, 107, 108, 109, 201, 202, 203, 403, 405, 409, 412, 413, 415, 416, 417]` | Stages where the mod works: `101` to `109` (the five regions, the Great Ravine, Hoarfrost Reach, the Guiding Lands), `201` to `203` (the arenas and a siege area), and `403`, `405`, `409`, `412`, `413`, `415`, `416`, `417` (special quest maps). |
+
+## Multiplayer
+
+- By default it also picks up in multiplayer. It waits at least 0.25 s before the next pickup (`MultiplayerMinSeconds`), and leaves objects that one hunter takes for the whole team to the team (`MultiplayerSkipShared`). The gathers left at one gathering point, however, are taken at once without a wait; to space them out, set `TakeAllGathers` to `false`. Other players do not see your hunter pick anything up. It changes nothing of other players.
+- It picks things up faster and from farther away than by hand, which is an advantage. With `SoloOnly` set to `true`, it picks up nothing while another hunter is in your stage or while the quest session has two or more members.
+
+## Known issues
+
+- Some things are never picked up: slinger ammo, carving, animals and objects with another button prompt (such as toads), points that never run out, and points that give no item. Pick them up by hand.
+- Pickups made by this mod are not counted in the quest's gathering tally.
+
+## Works well with
+
+- **SlingerAutoLoad** (loads slinger ammo automatically): this mod leaves slinger ammo to SlingerAutoLoad, so with both installed, slinger ammo is picked up automatically as well as gathered items and drops.
+- **PouchResetKey** (one key puts the pouch back to what it held when you set out): with both installed, they work together with the default settings. When a pickup is refused because the item pouch is full, the pouch is put back to its starting contents only if that makes room, and the item is then picked up.
+  - By default, a reset happens at most once every 10 s and 30 times per stage (`AutoPouchResetSeconds`, `AutoPouchResetMaxPerStage`). There is no reset when a material pouch item does not fit, and none in the arenas.
+  - With PouchResetKey's default settings, a reset sends items that were not in the pouch when you set out, and counts above the starting count, to the item box, and used-up items are taken back from the box. The game saves these changes to your pouch and item box. Back up your save data.
+  - While PouchResetKey's `Ammo` is `true` (its default), the ammo pouch is reset too, so ammo and coatings crafted in the field go to the item box. Bow and bowgun users who want to avoid this: set PouchResetKey's `Ammo` or this mod's `AutoPouchReset` to `false`.
+
+## Compatibility
+
+- With another mod that also picks up glowing drops automatically (an AutoLoot-type mod), set `PickDrops` to `false` here or turn off automatic drop pickup in the other mod.
+
+## Uninstallation
+
+Close the game and delete the folder `nativePC\plugins\CSharp\PickupAll`.
+
+## Disclaimer
+
+- This is an unofficial mod. It is not affiliated with Capcom or Nexus Mods. Monster Hunter is a trademark of Capcom Co., Ltd.
+- The mod reads and writes values in the game's memory while the game runs. Back up your save data and use it at your own risk.
+- The software is provided "as is", without warranty of any kind (see `LICENSE`). The author is not responsible for any damage resulting from its use.
+
+## Credits
+
+- SharpPluginLoader by Fexty (MIT License): https://github.com/Fexty12573/SharpPluginLoader
+- HunterPie (https://github.com/HunterPie/HunterPie): the list of stage numbers.
+
+## Building from source
+
+1. Install the .NET 8 SDK.
+2. Copy `SharpPluginLoader.Core.dll` from `<game>\nativePC\plugins\CSharp\Loader\` into a folder named `ref` next to `PickupAll.csproj` (or pass the folder with `-p:SplRefDir=<folder>/`).
+3. Run `dotnet build -c Release`. The plugin is written to `bin\Release\net8.0\PickupAll.dll`.
+
+## License
+
+MIT License, Copyright (c) 2026 LoneWolfYamamoto. See `LICENSE` (`LICENSE.txt` in the zip).
+
+Source: https://github.com/LoneWolfYamamoto/PickupAll
+
+## 日本語
+
+**採取ポイントや落とし物を自動で拾う**
+
+近づくだけで、採取ポイント、地面のアイテム、モンスターの光る落とし物、痕跡、虫の採取ポイントを自動で拾います。ポーチに入らない物は取らずに残します。
+
+### 概要
+
+- ハンターが近づくだけで、採取ポイントと地面のアイテム、モンスターの光る落とし物（竜の涙を含む）、痕跡、光蟲や雷光虫などの虫の採取ポイントを自動で拾います。
+- アイテムは手で拾ったときと同じようにポーチに入ります。拾うモーションは出ません。採掘ポイントや骨塚のように何回か採れる採取ポイントは、残りをまとめて取ります（よくある種類だけ）。
+- 取る前にポーチを確かめ、所持数の上限にあるアイテム、1 回の採取で出る数が入りきらないアイテム、空き枠がないときの新しいアイテムは取らずに残します。そのため採取回数は通常無駄にならず、アイテムの入れ替え画面が開くこともありません。
+- 動くのは自分のハンターだけで、クエスト中と探索中だけです。アステラ、セリエナ、マイハウス、トレーニングエリアでは動きません。
+
+### 使い方
+
+導入するだけで動きます。キー操作はありません。止めたいときは、設定の `Enabled` を `false` にします。
+
+### 主な設定
+
+- `PickDrops`・`PickTracks`・`PickGathering`・`PickInsects`（初期値はすべて `true`）：光る落とし物、痕跡、採取ポイントと地面のアイテム、虫の採取ポイントを拾うかどうかを切り替えます。
+- `GatherRangeMeters`・`InsectRangeMeters`（初期値 `4`）、`DropRangeMeters`・`TrackRangeMeters`（初期値 `15`）：採取ポイントと地面のアイテム、虫の採取ポイント、光る落とし物、痕跡を拾う距離（m）です。上下の高さの差の上限は `MaxHeightMeters`（初期値 `5`）です。
+- `TakeAllGathers`（初期値 `true`）：何回か採れる採取ポイントの残りを一度に取ります。`false` にすると 1 回分ずつ取ります。
+- `SkipItemIds`（初期値 `[]`）：拾わないアイテムを、ゲーム内のアイテム番号で指定します。
+- `AutoPouchReset`（初期値 `true`）：PouchResetKey と一緒に使うとき、ポーチを自動で出発時の中身に戻すかどうかです。`false` で止めます。
+- `RespectPickupTiming`（初期値 `false`）：`true` にすると、ゲームが拾う操作を受け付けるアクションのときだけ拾い、攻撃の途中は拾いません。自動で戻すときも同じように待ちます。
+
+全設定は上の英語の Settings の表にあります。
+
+### マルチプレイ
+
+- 初期設定ではマルチプレイでも拾います。次の物を拾うまで 0.25 秒以上あけ（`MultiplayerMinSeconds`）、1 人が取ると全員の分がなくなる物は仲間に残します（`MultiplayerSkipShared`）。ただし、1 つの採取ポイントの残りは間をあけずに一度に取ります。間をあけたいときは `TakeAllGathers` を `false` にします。ほかのプレイヤーの画面でも、自分のハンターは拾う動作をしません。ほかのプレイヤーの物は何も変えません。
+- 手で拾うより速く、遠くから拾えるので有利になります。`SoloOnly` を `true` にすると、同じマップにほかのハンターがいるときと、クエストの参加者が 2 人以上のときは何も拾いません。
+
+### 注意点
+
+- 拾わない物：スリンガーの弾、剥ぎ取り、カエルなど別のボタンで扱う生き物や仕掛け、なくならない採取ポイントなどです。これらは手で拾ってください。
+- この MOD で拾った物は、クエストの採取数の集計には数えられません。
+
+### おすすめの組み合わせ
+
+- SlingerAutoLoad（スリンガー弾を自動で装填する MOD）：この MOD はスリンガー弾を拾わず SlingerAutoLoad に任せるので、一緒に使うと採取物や落とし物に加えて、スリンガー弾も自動で拾えます。
+- PouchResetKey（キー 1 つでポーチを出発時の中身に戻す MOD）：一緒に入れると初期設定のまま連携します。アイテムポーチがいっぱいで拾えないとき、戻せば空きができる場合だけポーチを出発時の中身に戻し、空いたところで拾います。
+  - 初期設定では、戻すのは 10 秒に 1 回まで、1 つのマップで 30 回までです（`AutoPouchResetSeconds`、`AutoPouchResetMaxPerStage`）。素材ポーチの物が入らないときと、闘技場では戻しません。
+  - PouchResetKey の初期設定では、戻すと、出発時のポーチになかったアイテムと出発時より多い分はアイテムボックスへ送られ、使った分はボックスから補われます。この変更はセーブデータに保存されます。
+  - PouchResetKey の `Ammo` が `true`（初期値）のときは弾ポーチも戻り、現地で調合した弾やビンはアイテムボックスへ送られます。弓・ボウガンでこれを避けたいときは、PouchResetKey の `Ammo` か、この MOD の `AutoPouchReset` を `false` にしてください。
+
+### 他の MOD との併用
+
+- 光る落とし物を自動で拾うほかの MOD（AutoLoot のような MOD）と一緒に使うときは、この MOD の `PickDrops` を `false` にするか、もう片方の MOD で落とし物の自動回収をオフにしてください。
+
+### クレジット
+
+- SharpPluginLoader（Fexty、MIT License）：https://github.com/Fexty12573/SharpPluginLoader
+- HunterPie（https://github.com/HunterPie/HunterPie）：ステージ番号の一覧を参考にしました。
+
+### 必要なもの
+
+- Monster Hunter: World: Iceborne（PC / Steam）ver. 15.23（build 421810）
+- SharpPluginLoader 2.0.0（https://github.com/Fexty12573/SharpPluginLoader）と .NET 8 ランタイム。ほかの版では一部の機能が止まることがあります。
+
+### 導入
+
+- SharpPluginLoader 2.0.0 を先に導入します。
+- zip をゲームフォルダ（`MonsterHunterWorld.exe` のある場所）に展開し、`nativePC\plugins\CSharp\PickupAll\PickupAll.dll` の位置に置かれるようにします。
+- 設定ファイル `nativePC\plugins\CSharp\PickupAll\PickupAll.json` は初回起動時に作られます。編集はゲームを閉じてから行ってください。
+
+### 削除
+
+- ゲームを閉じて `nativePC\plugins\CSharp\PickupAll` フォルダを削除します。
+
+### 注意
+
+- 非公式の MOD です。Capcom および Nexus Mods とは関係ありません。Monster Hunter は株式会社カプコンの商標です。
+- ゲームの実行中にメモリ上の値を読み書きします。セーブデータのバックアップを取り、自己責任でお使いください。
+- 無保証です。使用によって生じた損害について、作者は責任を負いません。
+
+### ライセンス
+
+- MIT License（Copyright (c) 2026 LoneWolfYamamoto）。ソース：https://github.com/LoneWolfYamamoto/PickupAll
