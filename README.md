@@ -1,4 +1,4 @@
-# Pickup All (PickupAll) 1.0.0
+# Pickup All (PickupAll) 1.0.1
 
 Walk near gathering points, items on the ground, glowing monster drops, tracks and insect spots, and they are picked up automatically. Items that do not fit in your pouch are left where they are.
 
@@ -6,7 +6,7 @@ Walk near gathering points, items on the ground, glowing monster drops, tracks a
 
 - When your hunter comes near, the mod picks up gathering points and items on the ground, glowing monster drops (including Wyvern Tears), tracks, and insect spots such as Flashfly and Thunderbug spots.
 - Items go into your pouch as after a hand pickup. No pickup animation is played. Gathering points with several gathers, such as mining outcrops and bone piles, are emptied at once (only the common kinds of gathering points).
-- Before each gather it checks your pouch. An item at its carry limit, a gather that would not fit completely, and a new item when the pouch has no free slot are left at the point. So normally no gather is wasted, and this mod never opens the game's "replace an item" window.
+- Before each gather it checks your pouch. An item at its carry limit, a gather that would not fit completely, and a new item when the pouch has no free slot are left at the point. A new item for the item pouch is taken only when at least 1 slot will still be free after taking it, because auto-crafting can add a second item. So normally no gather is wasted, and the mod's own pickups normally do not open the game's "replace an item" window.
 - It works only for your own hunter, and only in quests and expeditions. It does nothing in Astera, Seliana, your room or the training area.
 
 ## Requirements
@@ -124,7 +124,7 @@ Source: https://github.com/LoneWolfYamamoto/PickupAll
 
 - ハンターが近づくだけで、採取ポイントと地面のアイテム、モンスターの光る落とし物（竜の涙を含む）、痕跡、光蟲や雷光虫などの虫の採取ポイントを自動で拾います。
 - アイテムは手で拾ったときと同じようにポーチに入ります。拾うモーションは出ません。採掘ポイントや骨塚のように何回か採れる採取ポイントは、残りをまとめて取ります（よくある種類だけ）。
-- 取る前にポーチを確かめ、所持数の上限にあるアイテム、1 回の採取で出る数が入りきらないアイテム、空き枠がないときの新しいアイテムは取らずに残します。そのため採取回数は通常無駄にならず、アイテムの入れ替え画面が開くこともありません。
+- 取る前にポーチを確かめ、所持数の上限にあるアイテム、1 回の採取で出る数が入りきらないアイテム、空き枠がないときの新しいアイテムは取らずに残します。自動調合で 2 種類目のアイテムが増えることがあるため、アイテムポーチの新しいアイテムは、取ったあとも空き枠が 1 つ以上残るときだけ取ります。そのため採取回数は通常無駄にならず、この MOD が拾うときにアイテムの入れ替え画面が開くことも通常ありません。
 - 動くのは自分のハンターだけで、クエスト中と探索中だけです。アステラ、セリエナ、マイハウス、トレーニングエリアでは動きません。
 
 ### 使い方

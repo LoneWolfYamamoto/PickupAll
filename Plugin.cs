@@ -1,4 +1,4 @@
-// Pickup All (PickupAll) 1.0.0
+// Pickup All (PickupAll) 1.0.1
 // SharpPluginLoader 2.0.0 plugin for Monster Hunter: World Iceborne, PC, game version 15.23 (build 421810).
 //
 // Picks up, as soon as the hunter is near: glowing monster drops, tracks, gathering points and items on the ground,
@@ -13,7 +13,9 @@
 //   - Insect spots: one pickup per spot; the spot hides itself and comes back later. Animals with other prompts are
 //     never touched.
 //   - Pouch: before a gather the item the point will really give is checked with the game's own read-only pouch
-//     functions, so a full pouch never wastes a gather and this plugin never opens the game's "replace an item" window.
+//     functions, so a full pouch never wastes a gather and the plugin's own pickups normally do not open the game's
+//     "replace an item" window. A new kind for the item pouch is taken only while 2 of its slots are free: with auto-crafting on, one
+//     gather can add 2 kinds (the crafted item and the rest), and with 1 free slot the window opened for the rest (1.0.1).
 //   - Optional link with PouchResetKey (AutoPouchReset, on by default): when that plugin is installed and a pickup is
 //     refused because the item pouch is full, PouchResetKey is asked (by reflection, entry point version 1) to put the
 //     pouch back to the departure contents, as its key does; that sends the extras to the item box. Without it (or with
@@ -151,7 +153,7 @@ namespace PickupAll
     {
         public string Name => "PickupAll";
         public string Author => "LoneWolfYamamoto";
-        private const string Ver = "1.0.0";
+        private const string Ver = "1.0.1";
         private const uint Build421810 = 0x66D13CB6;
         private const int NCat = 7;
 
@@ -1186,7 +1188,53 @@ namespace PickupAll
                 text = $"no free pouch slot for item {item} (pouch kind {kind})";
                 return Outcome.PouchNoSlot;
             }
+            // 1.0.1: a new kind for the item pouch needs 2 free slots. With auto-crafting on, one gather can add 2 kinds
+            // (the crafted item and the rest of the gathered one); with only 1 slot free the crafted item takes it and the
+            // game opens the replace-an-item window for the rest.
+            if (have == 0 && kind == 0 && type != 2 && type != 5)
+            {
+                int free = FreeItemSlots();
+                if (free >= 0 && free < 2)
+                {
+                    text = $"only {free} free item pouch slot(s) for new item {item}: a gather can add 2 kinds (auto-craft), 2 are kept free (pouch kind {kind})";
+                    return Outcome.PouchNoSlot;
+                }
+            }
             return Outcome.Picked;   // = may be picked
+        }
+
+        // Empty slots of the item pouch (save data of the current save slot +0x38080, 24 slots of 16 bytes: vtable, id,
+        // count; id 0 = empty), or -1 when it cannot be read (then the 2-slot rule above is skipped).
+        private const long ItemPouchOff = 0x38080;
+        private const int ItemPouchSlots = 24;
+        private static long _userDataSize;
+        private int FreeItemSlots()
+        {
+            try
+            {
+                long ud = Ptr(_exe + RvaUserData);
+                if (ud == 0) return -1;
+                int slot = I32(ud + 0xA0, -1);
+                if (slot < 0 || slot > 2) return -1;
+                if (_userDataSize <= 0x40000)   // only a valid size is kept (tried again until found)
+                {
+                    long size = MtDti.Find("cUserData")?.Size ?? 0;
+                    if (size <= 0x40000) return -1;
+                    _userDataSize = size;
+                }
+                long b = Ptr(ud + 0xA8);
+                if (b == 0) return -1;
+                long p = b + slot * _userDataSize + ItemPouchOff;
+                int free = 0;
+                for (int i = 0; i < ItemPouchSlots; i++)
+                {
+                    int id = I32(p + 16L * i + 8, int.MinValue);
+                    if (id == int.MinValue || id < 0 || id > 0xFFFF) return -1;   // not a pouch slot
+                    if (id == 0) free++;
+                }
+                return free;
+            }
+            catch { return -1; }
         }
 
         // ---------- the pickup (game code, game thread, the same frame the point was read) ----------
