@@ -1,4 +1,4 @@
-// Pickup All (PickupAll) 1.0.1
+// Pickup All (PickupAll) 1.1.0
 // SharpPluginLoader 2.0.0 plugin for Monster Hunter: World Iceborne, PC, game version 15.23 (build 421810).
 //
 // Picks up, as soon as the hunter is near: glowing monster drops, tracks, gathering points and items on the ground,
@@ -20,6 +20,20 @@
 //     refused because the item pouch is full, PouchResetKey is asked (by reflection, entry point version 1) to put the
 //     pouch back to the departure contents, as its key does; that sends the extras to the item box. Without it (or with
 //     another entry point version) nothing extra happens and the item is left where it is.
+//   - Materials to the item box (AutoSendMaterials, on by default; 1.1.0): when a pickup is refused because the material
+//     pouch is full (no free slot, the item at its carry limit, or a take-all that stopped there after taking some),
+//     PouchResetKey (1.1.0 or later, method ApiSendMaterials, found the same way) is asked to send the materials of the
+//     material pouch to the item box with the game's own code, as the game itself does at the end of a quest.
+//     PouchResetKey decides what may go (it keeps appraisal items and its keep list) and does nothing while its own
+//     SendMaterials setting is off. PouchResetKey also sends them on its own when the material pouch is nearly full
+//     (its SendMaterialsAtFreeSlots); a request held for an item whose full stack became smaller meanwhile is dropped
+//     and the refused points are tried again. It is asked at most once every AutoSendMaterialsSeconds and AutoSendMaterialsMaxPerStage
+//     times per stage, with the same waits as the reset (not within 2 s of a pickup, not while the "replace an item"
+//     window is open, and with RespectPickupTiming on only when the hunter's action allows a pickup). A request held
+//     only by those waits is kept for 10 s and made as soon as they allow. After every call the refused item is checked
+//     again: when the call made no room for it, its refusals do not ask again in that stage; after 3 calls in a row
+//     that did nothing, it is not asked again in that stage; after a "log only" answer, not for 30 s. Never in
+//     multiplayer (whatever SoloOnly says): it has not been checked there.
 //   - SoloOnly (off by default): when on, nothing is picked while another hunter is in the stage or more than one member
 //     is in the quest session. When off, shared objects are left to the team in multiplayer (MultiplayerSkipShared)
 //     and pickups are spaced by at least MultiplayerMinSeconds.
@@ -95,6 +109,13 @@ namespace PickupAll
         public float AutoPouchResetSeconds { get; set; } = 10f;   // shortest time between two automatic resets
         public int AutoPouchResetMaxPerStage { get; set; } = 30;
         public bool AutoPouchResetChat { get; set; } = true;      // PouchResetKey's chat message after an automatic reset
+        // When a pickup is refused because the material pouch is full, ask PouchResetKey (1.1.0 or later, if it is
+        // installed) to send the materials to the item box. PouchResetKey's own settings decide what may go; it does
+        // nothing while they are off. Never in multiplayer.
+        public bool AutoSendMaterials { get; set; } = true;
+        public float AutoSendMaterialsSeconds { get; set; } = 3f;    // shortest time between two calls (3 - 600)
+        public int AutoSendMaterialsMaxPerStage { get; set; } = 120; // calls per stage at most (1 - 1000)
+        public bool AutoSendMaterialsChat { get; set; } = true;      // PouchResetKey's chat line after a call
         // Own log file in the logs folder next to the DLL. Off = no log file or folder is created.
         public bool WriteLog { get; set; } = false;
         // Only with WriteLog on: this key writes every pickup point within DumpRangeMeters to the log (game window in
@@ -153,7 +174,7 @@ namespace PickupAll
     {
         public string Name => "PickupAll";
         public string Author => "LoneWolfYamamoto";
-        private const string Ver = "1.0.1";
+        private const string Ver = "1.1.0";
         private const uint Build421810 = 0x66D13CB6;
         private const int NCat = 7;
 
@@ -235,7 +256,8 @@ namespace PickupAll
             ("uAnimal032 setup", 0x1BF16F5, H("C7 87 44 09 00 00 01 00 00 00 C7 87 10 09 00 00 07 00 00 00 C7 87 20 09 00 00 02 00 00 00")),
         };
 
-        // Start bytes of the game code the "replace an item" window check follows (only the automatic pouch reset uses it)
+        // Start bytes of the game code the "replace an item" window check follows (only the automatic pouch reset and the
+        // sending of materials use it)
         private static readonly (string name, long rva, byte[] bytes)[] GuiAnchors =
         {
             ("replace window: window list", 0x1894D20, H("48 8B 87 78 02 00 00 8B CB 48 8B 34 C8 48 8B CE 48 8B 06 FF 50 20 8B 0D 48 63 79 03 39")),
@@ -400,6 +422,8 @@ namespace PickupAll
                 c.SettleSeconds = Math.Clamp(c.SettleSeconds, 0.5f, 30f);
                 c.AutoPouchResetSeconds = Math.Clamp(c.AutoPouchResetSeconds, 3f, 600f);
                 c.AutoPouchResetMaxPerStage = Math.Clamp(c.AutoPouchResetMaxPerStage, 1, 1000);
+                c.AutoSendMaterialsSeconds = Math.Clamp(c.AutoSendMaterialsSeconds, 3f, 600f);
+                c.AutoSendMaterialsMaxPerStage = Math.Clamp(c.AutoSendMaterialsMaxPerStage, 1, 1000);
                 if (c.WriteLog) OpenLog();
                 _cfgGuard = new ConfigGuard(BeforeConfigUnload);
                 _vkDump = c.WriteLog ? ParseKey(c.DumpKey) : 0;   // the dump goes to the log only
@@ -413,6 +437,7 @@ namespace PickupAll
                           $"gathering={c.PickGathering} ({c.GatherRangeMeters:0.#} m, all gathers {c.TakeAllGathers}), insects={c.PickInsects} ({c.InsectRangeMeters:0.#} m), height {c.MaxHeightMeters:0.#} m, " +
                           $"skip items [{string.Join(",", c.SkipItemIds)}], solo only={c.SoloOnly} (multiplayer: every {c.MultiplayerMinSeconds:0.##} s, shared objects {(c.MultiplayerSkipShared ? "left to the team" : "taken")}), respect pickup timing={c.RespectPickupTiming}, " +
                           $"auto pouch reset={c.AutoPouchReset} (every {c.AutoPouchResetSeconds:0} s at most, {c.AutoPouchResetMaxPerStage} per stage), " +
+                          $"auto send materials={c.AutoSendMaterials} (every {c.AutoSendMaterialsSeconds:0} s at most, {c.AutoSendMaterialsMaxPerStage} per stage, chat {c.AutoSendMaterialsChat}, not in multiplayer), " +
                           $"dump key={(_vkDump != 0 ? c.DumpKey : "off")} (vk 0x{_vkDump:X}), entries per frame {c.EntriesPerFrame}, exe=0x{_exe:X}, " +
                           $"layout {(_ok ? "as expected" : "NOT as expected: nothing is read")}, functions {(_fnOk ? (_hooked == null ? "as expected" : "as expected, hooked by another mod: " + _hooked) : "NOT as expected: nothing is picked up")}, " +
                           $"insects {(_insectOk ? "as expected" : "NOT as expected: insects are not picked up")}, log={_logPath ?? "off"}";
@@ -643,6 +668,14 @@ namespace PickupAll
             _resetsThisStage = 0;
             _resetUseless.Clear();
             _resetForItem = -1;
+            _matCalls = 0;
+            _matNulls = 0;
+            _matStopped = false;
+            _matPendOn = false;
+            _matWaiting.Clear();
+            _matNoHelp.Clear();
+            _matLogOnlyUntil = -1000;
+            _partialKind = -1;
         }
 
         // null = may scan, otherwise why not (all reads)
@@ -1308,6 +1341,7 @@ namespace PickupAll
             _lastStartLeft = (int)Math.Min(startLeft, 100u);
             int taken = 0;
             string stop = null, firstReq = null;
+            _partialKind = -1;
             for (int i = 0; i < n; i++)
             {
                 if (i > 0)
@@ -1333,6 +1367,8 @@ namespace PickupAll
                     var po0 = PouchCheck(reqItem > 0 ? reqItem : item, 0, out int k0, out string t0);
                     stop = $"the game says it cannot be taken now ({firstReq}){(t0 != null ? ": " + t0 : "")}";
                     if (i == 0) { _lastItem = reqItem > 0 ? reqItem : item; _lastKind = k0; _lastCat = reqCat; result = stop; return po0 == Outcome.PouchFull || po0 == Outcome.PouchNoSlot ? po0 : Outcome.Refused; }
+                    // a take-all stopped by the pouch after taking some (returned as Picked; see JudgeAndPick)
+                    if (po0 == Outcome.PouchFull || po0 == Outcome.PouchNoSlot) { _partialItem = reqItem > 0 ? reqItem : item; _partialKind = k0; _partialWhy = po0; _partialCat = reqCat; }
                     break;
                 }
                 int need = s.DA0 == 0 && s.D90 > 0 && s.D88 <= 15 && s.LotItem != 0 && s.LotCount > 0 ? s.LotCount : (s.Count > 0 ? s.Count : reqCount);
@@ -1341,6 +1377,8 @@ namespace PickupAll
                 {
                     stop = text;
                     if (i == 0) { _lastItem = item; _lastKind = kind; _lastCat = reqCat; result = text; return po; }
+                    // a take-all stopped by the pouch after taking some (returned as Picked; see JudgeAndPick)
+                    if (po == Outcome.PouchFull || po == Outcome.PouchNoSlot) { _partialItem = item; _partialKind = kind; _partialWhy = po; _partialCat = reqCat; }
                     break;
                 }
                 if (!PickupTimingOk(pl, reqCat, out var timing)) { stop = timing; if (i == 0) { result = timing; return Outcome.Refused; } break; }
@@ -1481,7 +1519,7 @@ namespace PickupAll
             if (!c.AutoPouchReset) return false;
             if (now - _lastResetAt < c.AutoPouchResetSeconds || _resetsThisStage >= c.AutoPouchResetMaxPerStage) return false;
             if (now - _lastPickAt < 2.0 || now - _gameBusyAt < 2.0) return false;
-            if (_lastKind != 0) return false;          // item pouch only (materials are not put back; ammo may be off in PouchResetKey)
+            if (_lastKind != 0) return false;          // item pouch only (materials go to the box through TrySendMaterials; ammo may be off in PouchResetKey)
             if (_resetUseless.Contains(_lastItem)) return false;
             if (_lastItem == _resetForItem && now - _lastResetAt < 60.0) { _resetUseless.Add(_lastItem); Write($"auto pouch reset: did not help for item {_lastItem}; not tried again for it in this stage"); return false; }
             string gui = ReplaceWindowState();
@@ -1516,6 +1554,151 @@ namespace PickupAll
                 return r != null;
             }
             catch (Exception e) { Write($"auto pouch reset error: {e.GetType().Name}: {e.Message}"); return false; }
+        }
+
+        // ---------- materials to the item box through PouchResetKey (optional; nothing happens without it) ----------
+        // PouchResetKey.ApiSendMaterials(bool quiet, string by), game thread only. It returns null when it did nothing and
+        // will not help now, "log only: ..." when it only wrote what it would send, and "sent ..." when it moved at least
+        // one item to the box. What may go (appraisal items, its keep list...) is PouchResetKey's decision.
+        private enum MatTry { Sent, NotNow, No }
+        private const int MatNullsToStop = 3;                  // calls in a row that did nothing: not asked again in the stage
+        private const double MatPendSeconds = 10.0;            // a request held only by a wait is kept this long
+        private const double MatLogOnlyPause = 30.0;           // no call this long after a "log only:" answer
+        private double _lastMatAt = -1000, _matPendAt, _matPendFirst, _matPendNext;
+        private int _matCalls, _matNulls, _matPendItem, _matPendCat, _matPendHave = -1;
+        private bool _matStopped, _matPendOn;
+        private Outcome _matPendWhy;
+        private readonly HashSet<uint> _matWaiting = new();   // entry ids refused for the material pouch since the last send
+        private readonly HashSet<int> _matNoHelp = new();     // items a call made no room for (this stage)
+        private double _matLogOnlyUntil = -1000;
+        // a take-all stopped by the pouch after taking some (set by PickGm; kind -1 = none)
+        private int _partialItem, _partialKind = -1, _partialCat;
+        private Outcome _partialWhy;
+
+        // Did a call to PouchResetKey make room for the refused item? At its limit (PouchFull): its pouch count fell below
+        // haveBefore. No free slot (PouchNoSlot): the pouch check passes now.
+        private bool RoomMade(Outcome why, int item, int haveBefore, out string detail)
+        {
+            if (!PouchReady()) { detail = "pouch functions not ready"; return false; }
+            if (!ItemInList(item)) { detail = $"item {item} not in the game's item list"; return false; }
+            if (why == Outcome.PouchFull)
+            {
+                int have = _fCount(item, 0);
+                detail = $"have {haveBefore} -> {have}";
+                return have < haveBefore;
+            }
+            var po = PouchCheck(item, 0, out _, out string text);
+            detail = po == Outcome.Picked ? "a slot is free" : text;
+            return po == Outcome.Picked;
+        }
+
+        // For a pickup refused for the material pouch (why, item and request category of that refusal). Sent = PouchResetKey
+        // moved materials to the box and that made room for the item; NotNow = only a wait or the replace window holds it
+        // (worth asking again soon); No = not allowed, or the call did not help (no retry).
+        // PouchResetKey does not know which item was refused (it may keep it: appraisal items, its keep list, a full box
+        // stack), so after every answer the item itself is checked again (RoomMade). An item the call made no room for is
+        // not asked for again in this stage, whatever the answer was; a call made for another item still sends it along
+        // when PouchResetKey lets it go. After "log only:" no call is made for MatLogOnlyPause seconds.
+        private MatTry TrySendMaterials(Outcome why, int item, int cat, double now, long pl, string note = "")
+        {
+            var c = _config;
+            if (!c.AutoSendMaterials || _matStopped || _matCalls >= c.AutoSendMaterialsMaxPerStage) return MatTry.No;
+            if (_matNoHelp.Contains(item) || now < _matLogOnlyUntil) return MatTry.No;
+            // never in multiplayer: the game's own removal from the pouch has not been checked there
+            if (_multi) { Count("auto send materials: not in multiplayer"); return MatTry.No; }
+            if (now - _lastMatAt < c.AutoSendMaterialsSeconds) return MatTry.NotNow;
+            // the same waits as the automatic reset: PouchResetKey writes the pouch and the box
+            if (now - _lastPickAt < 2.0 || now - _gameBusyAt < 2.0) return MatTry.NotNow;
+            string gui = ReplaceWindowState();
+            if (gui != null) { Count("auto send materials: " + gui); return MatTry.NotNow; }
+            if (c.RespectPickupTiming && !PickupTimingOk(pl, cat, out var timing)) { Count("auto send materials: " + timing); return MatTry.NotNow; }
+            _lastMatAt = now;
+            _matCalls++;
+            _matPendOn = false;                                // this call serves any request held before
+            int haveBefore = why == Outcome.PouchFull && PouchReady() && ItemInList(item) ? _fCount(item, 0) : 0;
+            string r = null, err = null;
+            try
+            {
+                var send = PouchApi("ApiSendMaterials", new[] { typeof(bool), typeof(string) });
+                if (send == null) err = "PouchResetKey (with ApiSendMaterials, API version 1) not found";
+                else r = send.Invoke(null, new object[] { !c.AutoSendMaterialsChat, "PickupAll" }) as string;
+            }
+            catch (Exception e)
+            {
+                var x = e is TargetInvocationException t && t.InnerException != null ? t.InnerException : e;
+                err = $"error {x.GetType().Name}: {x.Message}";
+            }
+            Write($"AUTO SEND MATERIALS ({(why == Outcome.PouchFull ? $"item {item} at its limit or would not fit" : $"no free slot for item {item}")}, pouch kind 2{note}): " +
+                  $"{r ?? (err != null ? "null (" + err + ")" : "null (PouchResetKey did nothing)")} ({_matCalls} this stage)");
+            bool sent = r != null && r.StartsWith("sent ", StringComparison.Ordinal);
+            bool logOnly = r != null && r.StartsWith("log only:", StringComparison.Ordinal);
+            bool room = RoomMade(why, item, haveBefore, out string roomText);
+            if (sent)
+            {
+                _matNulls = 0;
+                // the points refused for the material pouch are tried again soon (they waited 5 s otherwise)
+                foreach (var id in _matWaiting)
+                    if (_recent.TryGetValue(id, out var until) && until > now + 1.0) _recent[id] = now + 1.0;
+                _matWaiting.Clear();
+                if (room) return MatTry.Sent;
+            }
+            if (!room && err == null)
+            {
+                _matNoHelp.Add(item);
+                Write($"auto send materials: no room made for item {item} ({roomText}); not asked again for it in this stage");
+            }
+            // "sent" without room for this item: PouchResetKey works, so not counted toward the stop
+            if (sent) return MatTry.No;
+            // "log only:" changed nothing (the point stays refused): not counted toward the stop; a pause before the next call
+            if (logOnly) { _matLogOnlyUntil = now + MatLogOnlyPause; return MatTry.No; }
+            // null, an error, PouchResetKey not found or an answer it does not give (counted as nothing done)
+            if (++_matNulls >= MatNullsToStop && !_matStopped)
+            {
+                _matStopped = true;
+                Write($"auto send materials: {_matNulls} calls in a row did nothing; not asked again in this stage");
+            }
+            return MatTry.No;
+        }
+
+        // A request held only by a wait (or the replace window), or a take-all stopped by the material pouch: kept for
+        // MatPendSeconds after the last one and made by TryPendingMaterials when every wait allows it.
+        private void HoldMaterials(Outcome why, int item, int cat, double now, uint id)
+        {
+            var c = _config;
+            if (!c.AutoSendMaterials || _matStopped || _matCalls >= c.AutoSendMaterialsMaxPerStage || _matNoHelp.Contains(item)) return;
+            if (_matWaiting.Count < 256) _matWaiting.Add(id);
+            if (!_matPendOn) _matPendFirst = now;
+            _matPendOn = true; _matPendWhy = why; _matPendItem = item; _matPendCat = cat; _matPendAt = now;
+            // the count of a full stack when it was refused (PouchResetKey may send the materials on its own meanwhile)
+            _matPendHave = why == Outcome.PouchFull && PouchReady() && ItemInList(item) ? _fCount(item, 0) : -1;
+            _matPendNext = now + 0.1;   // the waits were just asked in this frame (or this frame picked something)
+        }
+
+        // Every frame in which every pickup gate is open (game thread, after the pickups of the frame), at most every 0.1 s.
+        private void TryPendingMaterials(double now, long pl)
+        {
+            if (!_matPendOn) return;
+            var c = _config;
+            if (now - _matPendAt > MatPendSeconds || !c.AutoSendMaterials || _matStopped || _matCalls >= c.AutoSendMaterialsMaxPerStage) { _matPendOn = false; return; }
+            if (now < _matPendNext) return;
+            _matPendNext = now + 0.1;
+            // a slot came free meanwhile (materials moved by hand at a box): nothing to do. A full stack is not checked
+            // here (the room it needs is not kept); it is given up after MatPendSeconds.
+            if (_matPendWhy == Outcome.PouchNoSlot && PouchCheck(_matPendItem, 0, out _, out _) == Outcome.Picked) { _matPendOn = false; return; }
+            // a full stack that became smaller meanwhile (PouchResetKey sent the materials on its own when the material
+            // pouch was nearly full): room was made, so no call (it would find nothing of that item and count as no
+            // help); the refused points are tried again soon.
+            if (_matPendWhy == Outcome.PouchFull && _matPendHave > 0 && PouchReady() && ItemInList(_matPendItem) && _fCount(_matPendItem, 0) < _matPendHave)
+            {
+                Write($"auto send materials: item {_matPendItem} went from {_matPendHave} to {_fCount(_matPendItem, 0)} meanwhile (sent by PouchResetKey on its own?); the held request is dropped");
+                foreach (var id in _matWaiting)
+                    if (_recent.TryGetValue(id, out var until) && until > now + 1.0) _recent[id] = now + 1.0;
+                _matWaiting.Clear();
+                _matPendOn = false;
+                return;
+            }
+            var t = TrySendMaterials(_matPendWhy, _matPendItem, _matPendCat, now, pl, $", {now - _matPendFirst:0.0} s after the first refusal");
+            if (t != MatTry.NotNow) _matPendOn = false;
         }
 
         // ---------- the near list (points within reach, judged every frame) ----------
@@ -1905,6 +2088,7 @@ namespace PickupAll
             // pick it up now (at most one per frame), with what was read in this frame
             Outcome res;
             string result;
+            _partialKind = -1;
             try
             {
                 res = p.Cat == Cat.Track ? PickTrack(pl, p, out result)
@@ -1916,6 +2100,10 @@ namespace PickupAll
             {
                 _picked[(int)p.Cat]++;
                 _lastPickAt = now;
+                // a take-all that stopped at the material pouch after taking some: the materials are sent to the box when
+                // the waits allow (not in this frame: this pickup has just run)
+                if (_partialKind == 2 && p.Cat != Cat.Track && p.Cat != Cat.Insect) HoldMaterials(_partialWhy, _partialItem, _partialCat, now, p.Id);
+                _partialKind = -1;
                 _pickedIds.Add(p.Id);
                 if (nr != null) { nr.Picked = true; nr.LastTry = "picked"; }
                 // a kill-on-pick point (drops, E14 0x2) has 92C 0x800 now: the game removes it in its own update later in
@@ -1951,7 +2139,14 @@ namespace PickupAll
                 {
                     if (_refusedSeen.Count < 80 && _refusedSeen.Add(p.Id))
                         Write($"not picked (pouch): {CatName[(int)p.Cat]} {p.Cls.Name} id {p.Id} at {p.Dist:0.0} m: {result}");
-                    if (TryAutoReset(res, now, pl)) _recent[p.Id] = now + 1.0;   // try it again soon
+                    if (_lastKind == 2)
+                    {
+                        // the material pouch: PouchResetKey sends the materials to the item box
+                        var m = TrySendMaterials(res, _lastItem, _lastCat, now, pl);
+                        if (m == MatTry.Sent) _recent[p.Id] = now + 1.0;                    // try it again soon
+                        else if (m == MatTry.NotNow) HoldMaterials(res, _lastItem, _lastCat, now, p.Id);
+                    }
+                    else if (TryAutoReset(res, now, pl)) _recent[p.Id] = now + 1.0;   // try it again soon
                 }
                 else if (res == Outcome.Refused)
                 {
@@ -2135,6 +2330,7 @@ namespace PickupAll
                 // the points within reach first (every frame), then the slice (which only counts when one was tried)
                 bool tried = JudgeNear(pl, pp, pickGate, trackOk, now);
                 ScanSlice(pl, pp, tried ? NearTried : pickGate, trackOk);
+                if (pickGate == null) TryPendingMaterials(now, pl);   // only while every pickup gate is open (no menu, not down...)
 
                 double ms = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
                 if (!dump)
