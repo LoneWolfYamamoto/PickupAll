@@ -1,4 +1,4 @@
-# Pickup All (PickupAll) 1.1.0
+# Pickup All (PickupAll) 1.2.0
 
 Walk near gathering points, items on the ground, glowing monster drops, tracks and insect spots, and they are picked up automatically. Items that do not fit in your pouch are left where they are.
 
@@ -49,15 +49,17 @@ Distances are in metres, times in seconds.
 | `MultiplayerMinSeconds` | `0.25` | Only with `SoloOnly` off: shortest time between two pickups in multiplayer (0.05 to 10). |
 | `MultiplayerSkipShared` | `true` | Only with `SoloOnly` off: in multiplayer, leave objects shared by the whole team to the team. |
 | `RespectPickupTiming` | `false` | `true` picks up only when your current action would let the game offer a pickup (not in the middle of an attack); the automatic pouch reset and the sending of materials wait in the same way. With `false` it also picks up during attacks. |
-| `MinSecondsBetweenPickups` | `0.1` | Shortest time between two pickups (0.02 to 10). |
+| `MinSecondsBetweenPickups` | `0.02` | Shortest time between two pickups (0.02 to 10). |
 | `MaxPicksPerPoint` | `5` | A point that is still there after this many pickups in a row, and after more pickups than it had gathers, is left alone for the rest of the stage (1 to 100). |
 | `AutoPouchReset` | `true` | With PouchResetKey installed: when the item pouch is full, put the pouch back to its starting contents, as PouchResetKey's key does. See "Works well with". Without PouchResetKey this does nothing. |
 | `AutoPouchResetSeconds` | `10` | Shortest time between two automatic resets (3 to 600). |
 | `AutoPouchResetMaxPerStage` | `30` | Largest number of automatic resets per stage (1 to 1000). |
+| `AutoPouchResetAfterPickSeconds` | `0.3` | No automatic reset and no request to send materials within this time after one of this mod's own pickups (seconds, 0.1 to 5). After a pickup by hand the wait is 2 s. |
 | `AutoPouchResetChat` | `true` | Let PouchResetKey show its chat message after an automatic reset. `false` resets quietly. |
-| `AutoSendMaterials` | `true` | With PouchResetKey 1.1.0 or later installed: when a pickup is refused because the material pouch has no free slot or the material is at its carry limit, ask PouchResetKey to send the materials to the item box (PouchResetKey decides what may go; see its `SendMaterials` and `MaterialKeepIds`). Never in multiplayer. Without PouchResetKey this does nothing. `false` stops only these requests: PouchResetKey still sends on its own when the material pouch is nearly full (its `SendMaterialsAtFreeSlots`). |
+| `AutoSendMaterials` | `true` | With PouchResetKey 1.1.0 or later installed: when a pickup is refused because the material pouch has no free slot or the material is at its carry limit, ask PouchResetKey to send the materials to the item box (PouchResetKey decides what may go; see its `SendMaterials` and `MaterialKeepIds`). In multiplayer only while `AutoSendMaterialsInMultiplayer` is `true`; in the arenas only with PouchResetKey 1.2.0 or later. Without PouchResetKey this does nothing. `false` stops only these requests: PouchResetKey still sends on its own when the material pouch is nearly full (its `SendMaterialsAtFreeSlots`). |
 | `AutoSendMaterialsSeconds` | `3` | Shortest time between two requests to send materials (3 to 600). |
 | `AutoSendMaterialsMaxPerStage` | `120` | Largest number of requests to send materials per stage (1 to 1000). |
+| `AutoSendMaterialsInMultiplayer` | `true` | Also ask PouchResetKey (1.2.0 or later) to send materials in multiplayer. `false`: only while no other hunter is on your map and the quest has one member. |
 | `AutoSendMaterialsChat` | `true` | Let PouchResetKey show its chat line after materials were sent. `false` sends quietly. |
 | `WriteLog` | `false` | `true` writes every pickup, and every point that was left and why, to the mod's own log file in `nativePC\plugins\CSharp\PickupAll\logs`. A new file is made at every game start; old files are not deleted. With `false` no log file or folder is created. |
 | `DumpKey` | `"End"` | Only with `WriteLog` on: writes the pickup points within `DumpRangeMeters` to the log (while the game window is in front and Ctrl is not held). `""` means no key. Key names: `End`, `Home`, `Insert`, `Delete`, `PageUp`, `PageDown`, `Pause`, `F1`-`F12`, `NumPad0`-`NumPad9`, `A`-`Z`, `0`-`9`. |
@@ -82,9 +84,10 @@ Distances are in metres, times in seconds.
 ## Works well with
 
 - **SlingerAutoLoad** (loads slinger ammo automatically): this mod leaves slinger ammo to SlingerAutoLoad, so with both installed, slinger ammo is picked up automatically as well as gathered items and drops.
+- **ShinyDropsGalore** (makes monsters drop many glowing drops at once): walk up to the pile and this mod picks it all up. With PouchResetKey as well, materials that reach their carry limit go to the item box, so picking up goes on.
 - **PouchResetKey** (one key puts the pouch back to what it held when you set out): with both installed, they work together with the default settings. When a pickup is refused because the pouch is full, PouchResetKey is asked to make room, and the item is then picked up.
   - When the item pouch is full, the pouch is put back to its starting contents, but only if that makes room. By default, at most once every 10 s and 30 times per stage (`AutoPouchResetSeconds`, `AutoPouchResetMaxPerStage`). Never in the arenas.
-  - When a material cannot be picked up because the material pouch has no free slot or that material is at its carry limit, all the materials in the material pouch that may go are sent to the item box (PouchResetKey 1.1.0 or later). The game does this itself at the end of a quest or expedition; this only does it earlier. By default, at most once every 3 s and 120 times per stage (`AutoSendMaterialsSeconds`, `AutoSendMaterialsMaxPerStage`). Apart from this, PouchResetKey also sends them by itself, without being asked, when the material pouch has 6 free slots or fewer (its `SendMaterialsAtFreeSlots`). Those limits and `AutoSendMaterials` do not apply to that; it stops when PouchResetKey's `SendMaterialsAtFreeSlots` is `0`. Neither happens in multiplayer or in the arenas. If you abandon the quest afterwards, the materials sent during that quest are lost.
+  - When a material cannot be picked up because the material pouch has no free slot or that material is at its carry limit, all the materials in the material pouch that may go are sent to the item box (PouchResetKey 1.1.0 or later). The game does this itself at the end of a quest or expedition; this only does it earlier. By default, at most once every 3 s and 120 times per stage (`AutoSendMaterialsSeconds`, `AutoSendMaterialsMaxPerStage`). Apart from this, PouchResetKey also sends them by itself, without being asked, when the material pouch has 6 free slots or fewer (its `SendMaterialsAtFreeSlots`). Those limits and `AutoSendMaterials` do not apply to that; it stops when PouchResetKey's `SendMaterialsAtFreeSlots` is `0`. PouchResetKey does not send on its own in multiplayer or in the arenas. With PouchResetKey 1.2.0 or later, the requests from this mod also work in multiplayer (set `AutoSendMaterialsInMultiplayer` to `false` to stop that), and in arena quests other than those with fixed equipment such as arena quests and challenge quests. If you abandon the quest afterwards, the materials sent during that quest are lost.
   - With PouchResetKey's default settings, a reset sends items that were not in the pouch when you set out, and counts above the starting count, to the item box, and used-up items are taken back from the box. The game saves these changes to your pouch and item box. Back up your save data.
   - While PouchResetKey's `Ammo` is `true` (its default), the ammo pouch is reset too, so ammo and coatings you crafted or picked up in the field beyond the start count go to the item box. Bow and bowgun users who want to avoid this: set PouchResetKey's `Ammo` or this mod's `AutoPouchReset` to `false`.
 
@@ -143,6 +146,7 @@ Source: https://github.com/LoneWolfYamamoto/PickupAll
 - `TakeAllGathers`（初期値 `true`）：何回か採れる採取ポイントの残りを一度に取ります。`false` にすると 1 回分ずつ取ります。
 - `SkipItemIds`（初期値 `[]`）：拾わないアイテムを、ゲーム内のアイテム番号で指定します。
 - `AutoPouchReset`、`AutoSendMaterials`（初期値はどちらも `true`）：PouchResetKey と一緒に使うとき、アイテムポーチがいっぱいならポーチを出発時の中身に戻し、素材ポーチに空き枠がないときや素材が所持数の上限のときは素材をアイテムボックスへ送ります。`false` でそれぞれ止めます（PouchResetKey が自分で素材を送るのは止まりません）。
+- `MinSecondsBetweenPickups`（初期値 `0.02`）：次の物を拾うまでの最短の間（秒）です。0.02〜10 で決めます。落とし物の山も、近づけばすぐに拾い切ります。
 - `RespectPickupTiming`（初期値 `false`）：`true` にすると、ゲームが拾う操作を受け付けるアクションのときだけ拾い、攻撃の途中は拾いません。自動で戻すときと素材を送るときも、同じように待ちます。
 
 全設定は上の英語の Settings の表にあります。
@@ -160,9 +164,10 @@ Source: https://github.com/LoneWolfYamamoto/PickupAll
 ### おすすめの組み合わせ
 
 - SlingerAutoLoad（スリンガー弾を自動で装填する MOD）：この MOD はスリンガー弾を拾わず SlingerAutoLoad に任せるので、一緒に使うと採取物や落とし物に加えて、スリンガー弾も自動で拾えます。
+- ShinyDropsGalore（モンスターの光る落とし物を一度にたくさん落とす MOD）：落ちた光る落とし物の山を、近づくだけでまとめて拾います。PouchResetKey も入れると、素材が所持数の上限になったときにアイテムボックスへ送るので、そのまま拾い続けます。
 - PouchResetKey（キー 1 つでポーチを出発時の中身に戻す MOD）：一緒に入れると初期設定のまま連携します。ポーチがいっぱいで拾えないとき、PouchResetKey に頼んで空きを作り、空いたところで拾います。
   - アイテムポーチがいっぱいのときは、戻せば空きができる場合だけ、ポーチを出発時の中身に戻します。初期設定では、10 秒に 1 回まで、1 つのマップで 30 回までです（`AutoPouchResetSeconds`、`AutoPouchResetMaxPerStage`）。闘技場では戻しません。
-  - 素材ポーチに空き枠がないときや、拾う素材が所持数の上限のときは、素材ポーチの送れる素材をまとめてアイテムボックスへ送ります（PouchResetKey 1.1.0 以降）。クエストや探索の終わりにゲームがすることを、先にするだけです。初期設定では、3 秒に 1 回まで、1 つのマップで 120 回までです（`AutoSendMaterialsSeconds`、`AutoSendMaterialsMaxPerStage`）。これとは別に、PouchResetKey は、頼まれなくても、素材ポーチの空き枠が 6 つ以下になると素材を送ります。こちらには、この MOD の回数の上限も `AutoSendMaterials` も効かず、PouchResetKey の `SendMaterialsAtFreeSlots` を `0` にすると止まります。マルチプレイと闘技場では、どちらも送りません。送ったあとにクエストをリタイアすると、そのクエストで送った素材はなくなります。
+  - 素材ポーチに空き枠がないときや、拾う素材が所持数の上限のときは、素材ポーチの送れる素材をまとめてアイテムボックスへ送ります（PouchResetKey 1.1.0 以降）。クエストや探索の終わりにゲームがすることを、先にするだけです。初期設定では、3 秒に 1 回まで、1 つのマップで 120 回までです（`AutoSendMaterialsSeconds`、`AutoSendMaterialsMaxPerStage`）。これとは別に、PouchResetKey は、頼まれなくても、素材ポーチの空き枠が 6 つ以下になると素材を送ります。こちらには、この MOD の回数の上限も `AutoSendMaterials` も効かず、PouchResetKey の `SendMaterialsAtFreeSlots` を `0` にすると止まります。PouchResetKey が自分で送るのは、マルチプレイと闘技場では動きません。PouchResetKey 1.2.0 以降では、この MOD が頼む分は、マルチプレイでも送ります（`AutoSendMaterialsInMultiplayer` を `false` にすると止まります）。闘技場でも、装備の決まったクエスト（闘技大会、チャレンジクエストなど）のほかは送ります。送ったあとにクエストをリタイアすると、そのクエストで送った素材はなくなります。
   - PouchResetKey の初期設定では、戻すと、出発時のポーチになかったアイテムと出発時より多い分はアイテムボックスへ送られ、使った分はボックスから補われます。この変更はセーブデータに保存されます。
   - PouchResetKey の `Ammo` が `true`（初期値）のときは弾ポーチも戻り、現地で調合したり拾ったりした弾やビンのうち、出発時より多い分はアイテムボックスへ送られます。弓・ボウガンでこれを避けたいときは、PouchResetKey の `Ammo` か、この MOD の `AutoPouchReset` を `false` にしてください。
 

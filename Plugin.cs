@@ -1,4 +1,4 @@
-// Pickup All (PickupAll) 1.1.0
+// Pickup All (PickupAll) 1.2.0
 // SharpPluginLoader 2.0.0 plugin for Monster Hunter: World Iceborne, PC, game version 15.23 (build 421810).
 //
 // Picks up, as soon as the hunter is near: glowing monster drops, tracks, gathering points and items on the ground,
@@ -28,12 +28,12 @@
 //     SendMaterials setting is off. PouchResetKey also sends them on its own when the material pouch is nearly full
 //     (its SendMaterialsAtFreeSlots); a request held for an item whose full stack became smaller meanwhile is dropped
 //     and the refused points are tried again. It is asked at most once every AutoSendMaterialsSeconds and AutoSendMaterialsMaxPerStage
-//     times per stage, with the same waits as the reset (not within 2 s of a pickup, not while the "replace an item"
+//     times per stage, with the same waits as the reset (not within AutoPouchResetAfterPickSeconds of an own pickup or 2 s of the game's, not while the "replace an item"
 //     window is open, and with RespectPickupTiming on only when the hunter's action allows a pickup). A request held
 //     only by those waits is kept for 10 s and made as soon as they allow. After every call the refused item is checked
 //     again: when the call made no room for it, its refusals do not ask again in that stage; after 3 calls in a row
-//     that did nothing, it is not asked again in that stage; after a "log only" answer, not for 30 s. Never in
-//     multiplayer (whatever SoloOnly says): it has not been checked there.
+//     that did nothing, it is not asked again in that stage; after a "log only" answer, not for 30 s. In multiplayer
+//     too, unless AutoSendMaterialsInMultiplayer is off (1.2.0).
 //   - SoloOnly (off by default): when on, nothing is picked while another hunter is in the stage or more than one member
 //     is in the quest session. When off, shared objects are left to the team in multiplayer (MultiplayerSkipShared)
 //     and pickups are spaced by at least MultiplayerMinSeconds.
@@ -99,7 +99,7 @@ namespace PickupAll
         // true = only when the hunter's current action would let the game offer a pickup (not in the middle of an attack).
         public bool RespectPickupTiming { get; set; } = false;
         // Shortest time between two pickups (seconds).
-        public float MinSecondsBetweenPickups { get; set; } = 0.1f;
+        public float MinSecondsBetweenPickups { get; set; } = 0.02f;
         // A point that is still switched on after this many pickups in a row is left alone for the rest of the stage.
         public int MaxPicksPerPoint { get; set; } = 5;
         // When a pickup is refused because the item pouch is full, ask PouchResetKey (if it is installed) to put the pouch
@@ -107,12 +107,17 @@ namespace PickupAll
         // without PouchResetKey.
         public bool AutoPouchReset { get; set; } = true;
         public float AutoPouchResetSeconds { get; set; } = 10f;   // shortest time between two automatic resets
+        // No automatic reset or material request within this time after an own pickup (seconds, 0.1 - 5; 1.2.0, before
+        // that 2 s). After the game's own pickup the wait stays 2 s.
+        public float AutoPouchResetAfterPickSeconds { get; set; } = 0.3f;
         public int AutoPouchResetMaxPerStage { get; set; } = 30;
         public bool AutoPouchResetChat { get; set; } = true;      // PouchResetKey's chat message after an automatic reset
         // When a pickup is refused because the material pouch is full, ask PouchResetKey (1.1.0 or later, if it is
         // installed) to send the materials to the item box. PouchResetKey's own settings decide what may go; it does
-        // nothing while they are off. Never in multiplayer.
+        // nothing while they are off.
         public bool AutoSendMaterials { get; set; } = true;
+        // Also in multiplayer (1.2.0). false = only when alone, as before 1.2.0.
+        public bool AutoSendMaterialsInMultiplayer { get; set; } = true;
         public float AutoSendMaterialsSeconds { get; set; } = 3f;    // shortest time between two calls (3 - 600)
         public int AutoSendMaterialsMaxPerStage { get; set; } = 120; // calls per stage at most (1 - 1000)
         public bool AutoSendMaterialsChat { get; set; } = true;      // PouchResetKey's chat line after a call
@@ -174,7 +179,7 @@ namespace PickupAll
     {
         public string Name => "PickupAll";
         public string Author => "LoneWolfYamamoto";
-        private const string Ver = "1.1.0";
+        private const string Ver = "1.2.0";
         private const uint Build421810 = 0x66D13CB6;
         private const int NCat = 7;
 
@@ -422,6 +427,7 @@ namespace PickupAll
                 c.SettleSeconds = Math.Clamp(c.SettleSeconds, 0.5f, 30f);
                 c.AutoPouchResetSeconds = Math.Clamp(c.AutoPouchResetSeconds, 3f, 600f);
                 c.AutoPouchResetMaxPerStage = Math.Clamp(c.AutoPouchResetMaxPerStage, 1, 1000);
+                c.AutoPouchResetAfterPickSeconds = Math.Clamp(c.AutoPouchResetAfterPickSeconds, 0.1f, 5f);
                 c.AutoSendMaterialsSeconds = Math.Clamp(c.AutoSendMaterialsSeconds, 3f, 600f);
                 c.AutoSendMaterialsMaxPerStage = Math.Clamp(c.AutoSendMaterialsMaxPerStage, 1, 1000);
                 if (c.WriteLog) OpenLog();
@@ -436,8 +442,8 @@ namespace PickupAll
                 var msg = $"loaded {Ver}: on={c.Enabled}, read only={c.ReadOnly}, drops={c.PickDrops} ({c.DropRangeMeters:0.#} m), tracks={c.PickTracks} ({c.TrackRangeMeters:0.#} m), " +
                           $"gathering={c.PickGathering} ({c.GatherRangeMeters:0.#} m, all gathers {c.TakeAllGathers}), insects={c.PickInsects} ({c.InsectRangeMeters:0.#} m), height {c.MaxHeightMeters:0.#} m, " +
                           $"skip items [{string.Join(",", c.SkipItemIds)}], solo only={c.SoloOnly} (multiplayer: every {c.MultiplayerMinSeconds:0.##} s, shared objects {(c.MultiplayerSkipShared ? "left to the team" : "taken")}), respect pickup timing={c.RespectPickupTiming}, " +
-                          $"auto pouch reset={c.AutoPouchReset} (every {c.AutoPouchResetSeconds:0} s at most, {c.AutoPouchResetMaxPerStage} per stage), " +
-                          $"auto send materials={c.AutoSendMaterials} (every {c.AutoSendMaterialsSeconds:0} s at most, {c.AutoSendMaterialsMaxPerStage} per stage, chat {c.AutoSendMaterialsChat}, not in multiplayer), " +
+                          $"auto pouch reset={c.AutoPouchReset} (every {c.AutoPouchResetSeconds:0} s at most, {c.AutoPouchResetMaxPerStage} per stage, not within {c.AutoPouchResetAfterPickSeconds:0.0#} s of an own pickup or 2 s of the game's), " +
+                          $"auto send materials={c.AutoSendMaterials} (every {c.AutoSendMaterialsSeconds:0} s at most, {c.AutoSendMaterialsMaxPerStage} per stage, chat {c.AutoSendMaterialsChat}, in multiplayer {c.AutoSendMaterialsInMultiplayer}), " +
                           $"dump key={(_vkDump != 0 ? c.DumpKey : "off")} (vk 0x{_vkDump:X}), entries per frame {c.EntriesPerFrame}, exe=0x{_exe:X}, " +
                           $"layout {(_ok ? "as expected" : "NOT as expected: nothing is read")}, functions {(_fnOk ? (_hooked == null ? "as expected" : "as expected, hooked by another mod: " + _hooked) : "NOT as expected: nothing is picked up")}, " +
                           $"insects {(_insectOk ? "as expected" : "NOT as expected: insects are not picked up")}, log={_logPath ?? "off"}";
@@ -1518,7 +1524,7 @@ namespace PickupAll
             var c = _config;
             if (!c.AutoPouchReset) return false;
             if (now - _lastResetAt < c.AutoPouchResetSeconds || _resetsThisStage >= c.AutoPouchResetMaxPerStage) return false;
-            if (now - _lastPickAt < 2.0 || now - _gameBusyAt < 2.0) return false;
+            if (now - _lastPickAt < c.AutoPouchResetAfterPickSeconds || now - _gameBusyAt < 2.0) return false;
             if (_lastKind != 0) return false;          // item pouch only (materials go to the box through TrySendMaterials; ammo may be off in PouchResetKey)
             if (_resetUseless.Contains(_lastItem)) return false;
             if (_lastItem == _resetForItem && now - _lastResetAt < 60.0) { _resetUseless.Add(_lastItem); Write($"auto pouch reset: did not help for item {_lastItem}; not tried again for it in this stage"); return false; }
@@ -1604,11 +1610,10 @@ namespace PickupAll
             var c = _config;
             if (!c.AutoSendMaterials || _matStopped || _matCalls >= c.AutoSendMaterialsMaxPerStage) return MatTry.No;
             if (_matNoHelp.Contains(item) || now < _matLogOnlyUntil) return MatTry.No;
-            // never in multiplayer: the game's own removal from the pouch has not been checked there
-            if (_multi) { Count("auto send materials: not in multiplayer"); return MatTry.No; }
+            if (_multi && !c.AutoSendMaterialsInMultiplayer) { Count("auto send materials: multiplayer (AutoSendMaterialsInMultiplayer off)"); return MatTry.No; }
             if (now - _lastMatAt < c.AutoSendMaterialsSeconds) return MatTry.NotNow;
             // the same waits as the automatic reset: PouchResetKey writes the pouch and the box
-            if (now - _lastPickAt < 2.0 || now - _gameBusyAt < 2.0) return MatTry.NotNow;
+            if (now - _lastPickAt < c.AutoPouchResetAfterPickSeconds || now - _gameBusyAt < 2.0) return MatTry.NotNow;
             string gui = ReplaceWindowState();
             if (gui != null) { Count("auto send materials: " + gui); return MatTry.NotNow; }
             if (c.RespectPickupTiming && !PickupTimingOk(pl, cat, out var timing)) { Count("auto send materials: " + timing); return MatTry.NotNow; }
@@ -1628,7 +1633,7 @@ namespace PickupAll
                 var x = e is TargetInvocationException t && t.InnerException != null ? t.InnerException : e;
                 err = $"error {x.GetType().Name}: {x.Message}";
             }
-            Write($"AUTO SEND MATERIALS ({(why == Outcome.PouchFull ? $"item {item} at its limit or would not fit" : $"no free slot for item {item}")}, pouch kind 2{note}): " +
+            Write($"AUTO SEND MATERIALS ({(why == Outcome.PouchFull ? $"item {item} at its limit or would not fit" : $"no free slot for item {item}")}, pouch kind 2{note}{(_multi ? ", multiplayer" : "")}): " +
                   $"{r ?? (err != null ? "null (" + err + ")" : "null (PouchResetKey did nothing)")} ({_matCalls} this stage)");
             bool sent = r != null && r.StartsWith("sent ", StringComparison.Ordinal);
             bool logOnly = r != null && r.StartsWith("log only:", StringComparison.Ordinal);
