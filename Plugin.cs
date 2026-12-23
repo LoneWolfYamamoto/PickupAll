@@ -1,4 +1,4 @@
-// Pickup All (PickupAll) 1.2.0
+// Pickup All (PickupAll) 1.2.1
 // SharpPluginLoader 2.0.0 plugin for Monster Hunter: World Iceborne, PC, game version 15.23 (build 421810).
 //
 // Picks up, as soon as the hunter is near: glowing monster drops, tracks, gathering points and items on the ground,
@@ -32,11 +32,10 @@
 //     window is open, and with RespectPickupTiming on only when the hunter's action allows a pickup). A request held
 //     only by those waits is kept for 10 s and made as soon as they allow. After every call the refused item is checked
 //     again: when the call made no room for it, its refusals do not ask again in that stage; after 3 calls in a row
-//     that did nothing, it is not asked again in that stage; after a "log only" answer, not for 30 s. In multiplayer
-//     too, unless AutoSendMaterialsInMultiplayer is off (1.2.0).
-//   - SoloOnly (off by default): when on, nothing is picked while another hunter is in the stage or more than one member
-//     is in the quest session. When off, shared objects are left to the team in multiplayer (MultiplayerSkipShared)
-//     and pickups are spaced by at least MultiplayerMinSeconds.
+//     that did nothing, it is not asked again in that stage; after a "log only" answer, not for 30 s.
+//   - It works the same alone and with other hunters: no setting and no speed depends on it (1.2.1). One thing is always
+//     left alone while other hunters are there: an object the whole team shares (the first hunter to take it uses it up
+//     for everyone) is left to the team.
 //   - Logging is off by default (WriteLog). Then the plugin creates no log file or folder of its own.
 //
 // Where the pickup points come from: the game keeps every object that can show a button prompt in one table and picks
@@ -88,17 +87,11 @@ namespace PickupAll
         public bool TakeAllGathers { get; set; } = true;
         // Item numbers never picked up. Empty = everything.
         public List<int> SkipItemIds { get; set; } = new();
-        // true = only when no other hunter is in the stage and at most one member is in the quest session. false (the
-        // default) = also in multiplayer. A pickup made by this plugin runs the same game code as a hand pickup, but the
-        // other hunters do not see the pickup animation.
-        public bool SoloOnly { get; set; } = false;
-        // In multiplayer (only with SoloOnly off): shortest time between two pickups (seconds), and leave the shared
-        // objects (one for the whole team; the first hunter to take it gets it) to the team.
-        public float MultiplayerMinSeconds { get; set; } = 0.25f;
-        public bool MultiplayerSkipShared { get; set; } = true;
         // true = only when the hunter's current action would let the game offer a pickup (not in the middle of an attack).
         public bool RespectPickupTiming { get; set; } = false;
-        // Shortest time between two pickups (seconds).
+        // Shortest time between two pickups (seconds, 0.02 - 10). The same alone and with other hunters: gathering points
+        // and drops are each hunter's own, at most one point is picked per frame, and objects the whole team shares are
+        // left to the team.
         public float MinSecondsBetweenPickups { get; set; } = 0.02f;
         // A point that is still switched on after this many pickups in a row is left alone for the rest of the stage.
         public int MaxPicksPerPoint { get; set; } = 5;
@@ -116,8 +109,6 @@ namespace PickupAll
         // installed) to send the materials to the item box. PouchResetKey's own settings decide what may go; it does
         // nothing while they are off.
         public bool AutoSendMaterials { get; set; } = true;
-        // Also in multiplayer (1.2.0). false = only when alone, as before 1.2.0.
-        public bool AutoSendMaterialsInMultiplayer { get; set; } = true;
         public float AutoSendMaterialsSeconds { get; set; } = 3f;    // shortest time between two calls (3 - 600)
         public int AutoSendMaterialsMaxPerStage { get; set; } = 120; // calls per stage at most (1 - 1000)
         public bool AutoSendMaterialsChat { get; set; } = true;      // PouchResetKey's chat line after a call
@@ -179,7 +170,7 @@ namespace PickupAll
     {
         public string Name => "PickupAll";
         public string Author => "LoneWolfYamamoto";
-        private const string Ver = "1.2.0";
+        private const string Ver = "1.2.1";
         private const uint Build421810 = 0x66D13CB6;
         private const int NCat = 7;
 
@@ -277,7 +268,7 @@ namespace PickupAll
 
         private Config _config = new();
         private bool _saveBroken;
-        private bool _multi;       // multiplayer in this frame (set by PickGate)
+        private bool _others;      // other hunters are there in this frame (set by PickGate): shared objects are left to the team
         private long _exe, _exeEnd;
         private bool _ok;          // the layout read here is as expected (scan and log)
         private bool _fnOk;        // the called functions are as expected (pick up)
@@ -378,8 +369,11 @@ namespace PickupAll
         // ---------- load / unload ----------
         public PluginData Initialize() => new PluginData();
 
+        public void OnImGuiFreeRender() => EmbeddedModMenu.EmbeddedMenu.Draw();
+
         public void OnLoad()
         {
+            EmbeddedModMenu.EmbeddedMenu.Attach(this);
             try
             {
                 bool readOk = true;
@@ -417,7 +411,6 @@ namespace PickupAll
                 c.InsectRangeMeters = Math.Clamp(c.InsectRangeMeters, 0.5f, 50f);
                 c.MaxHeightMeters = Math.Clamp(c.MaxHeightMeters, 0.5f, 50f);
                 c.MinSecondsBetweenPickups = Math.Clamp(c.MinSecondsBetweenPickups, 0.02f, 10f);
-                c.MultiplayerMinSeconds = Math.Clamp(c.MultiplayerMinSeconds, 0.05f, 10f);
                 c.MaxPicksPerPoint = Math.Clamp(c.MaxPicksPerPoint, 1, 100);
                 c.RangeMeters = Math.Clamp(c.RangeMeters, 1f, 100f);
                 c.DumpRangeMeters = Math.Clamp(c.DumpRangeMeters, 1f, 200f);
@@ -441,9 +434,9 @@ namespace PickupAll
                 }
                 var msg = $"loaded {Ver}: on={c.Enabled}, read only={c.ReadOnly}, drops={c.PickDrops} ({c.DropRangeMeters:0.#} m), tracks={c.PickTracks} ({c.TrackRangeMeters:0.#} m), " +
                           $"gathering={c.PickGathering} ({c.GatherRangeMeters:0.#} m, all gathers {c.TakeAllGathers}), insects={c.PickInsects} ({c.InsectRangeMeters:0.#} m), height {c.MaxHeightMeters:0.#} m, " +
-                          $"skip items [{string.Join(",", c.SkipItemIds)}], solo only={c.SoloOnly} (multiplayer: every {c.MultiplayerMinSeconds:0.##} s, shared objects {(c.MultiplayerSkipShared ? "left to the team" : "taken")}), respect pickup timing={c.RespectPickupTiming}, " +
+                          $"skip items [{string.Join(",", c.SkipItemIds)}], shortest time between pickups {c.MinSecondsBetweenPickups:0.0##} s, respect pickup timing={c.RespectPickupTiming}, " +
                           $"auto pouch reset={c.AutoPouchReset} (every {c.AutoPouchResetSeconds:0} s at most, {c.AutoPouchResetMaxPerStage} per stage, not within {c.AutoPouchResetAfterPickSeconds:0.0#} s of an own pickup or 2 s of the game's), " +
-                          $"auto send materials={c.AutoSendMaterials} (every {c.AutoSendMaterialsSeconds:0} s at most, {c.AutoSendMaterialsMaxPerStage} per stage, chat {c.AutoSendMaterialsChat}, in multiplayer {c.AutoSendMaterialsInMultiplayer}), " +
+                          $"auto send materials={c.AutoSendMaterials} (every {c.AutoSendMaterialsSeconds:0} s at most, {c.AutoSendMaterialsMaxPerStage} per stage, chat {c.AutoSendMaterialsChat}), " +
                           $"dump key={(_vkDump != 0 ? c.DumpKey : "off")} (vk 0x{_vkDump:X}), entries per frame {c.EntriesPerFrame}, exe=0x{_exe:X}, " +
                           $"layout {(_ok ? "as expected" : "NOT as expected: nothing is read")}, functions {(_fnOk ? (_hooked == null ? "as expected" : "as expected, hooked by another mod: " + _hooked) : "NOT as expected: nothing is picked up")}, " +
                           $"insects {(_insectOk ? "as expected" : "NOT as expected: insects are not picked up")}, log={_logPath ?? "off"}";
@@ -555,6 +548,7 @@ namespace PickupAll
 
         public void OnUnload()
         {
+            EmbeddedModMenu.EmbeddedMenu.Detach();
             try
             {
                 try { _cfgGuard?.Dispose(); } catch { }
@@ -682,6 +676,7 @@ namespace PickupAll
             _matNoHelp.Clear();
             _matLogOnlyUntil = -1000;
             _partialKind = -1;
+            _flagCount = _w != null ? new FlagCount() : null;
         }
 
         // null = may scan, otherwise why not (all reads)
@@ -722,14 +717,15 @@ namespace PickupAll
             if (now - _lastPickAt < c.MinSecondsBetweenPickups) return "too soon";
             long sp = Ptr(_exe + RvaPlayerMgr);
             if (sp == 0) return "no sPlayer";
-            // multiplayer: another hunter in the stage, or more than one member in the quest session
-            string multi = null;
-            for (int i = 0; i < 24 && multi == null; i++)
+            // other hunters: one in the stage, or more than one member in the quest session. Used only to leave the objects
+            // the whole team shares to the team; when the session cannot be read, they are left alone too.
+            bool others = false;
+            for (int i = 0; i < 24 && !others; i++)
             {
                 long p = Ptr(sp + 0x58 + i * 0x740L);
-                if (p != 0 && p != pl && (U8(p + 0xC, 0) & 0xE) != 0) multi = "another hunter in the stage";
+                if (p != 0 && p != pl && (U8(p + 0xC, 0) & 0xE) != 0) others = true;
             }
-            if (multi == null)
+            if (!others)
             {
                 long net = Ptr(_exe + RvaNet);
                 long s0 = net != 0 ? Ptr(net + 0x258) : 0;
@@ -737,20 +733,16 @@ namespace PickupAll
                 if (db0 != 0 && (U8(db0 + 0xBFF0, 0) & 1) != 0)
                 {
                     var flags = new byte[16 * 0x130];
-                    if (!TryReadBytes(db0 + 0x66D0, flags, flags.Length)) multi = "quest session unreadable";
+                    if (!TryReadBytes(db0 + 0x66D0, flags, flags.Length)) others = true;
                     else
                     {
                         int members = 0;
                         for (int i = 0; i < 16; i++) if (flags[i * 0x130] != 0) members++;
-                        if (members > 1) multi = $"{members} members in the quest session";
+                        others = members > 1;
                     }
                 }
             }
-            _multi = multi != null;
-            if (_multi && c.SoloOnly) return multi;
-            // in multiplayer, pickups are spaced by MultiplayerMinSeconds between points (with TakeAllGathers on, all gathers of
-            // one point are taken in the same frame); whether the game sends the same messages as for a hand pickup was not checked
-            if (_multi && now - _lastPickAt < c.MultiplayerMinSeconds) return "too soon";
+            _others = others;
             // the game's own conditions for taking a pickup request (read only)
             if (!(F32(sp + 0xB008, 1f) <= 0f)) return "pickups blocked (sPlayer+0xB008)";
             bool onlyKind2 = F32(sp + 0xB00C, 0f) > 0f;   // then the game takes kind 2 only
@@ -1023,6 +1015,50 @@ namespace PickupAll
                    $"+0x88 {BI(b, 0x88)} +0x8C {BI(b, 0x8C)} +0xA4 {BU(b, 0xA4):X} +0xA8 {BU(b, 0xA8):X} (can pick {((BU(b, 0xA8) & 3) == 3 ? "yes" : "no")})";
         }
 
+        // ---------- log only (WriteLog on): the values of a gathering point or drop, and the points with the drawing flag ----------
+        private const uint DrawFlag = 0x2000;   // in +0x92C: set by the game for drawing (see Refusal)
+
+        // the values the decision was made with (p was read before any pickup of this frame); "" for other kinds and without a log
+        private string GmText(Point p, string head)
+        {
+            if (_w == null || !p.GmRead || (p.Cat != Cat.Gather && p.Cat != Cat.Drop)) return "";
+            return $" | {head}: item {p.Item} x{p.Count}, lot item {p.LotItem} x{p.LotCount}, sub 0x{p.Sub:X}, 8D8 {p.F8D8:X}, gathers left {p.D9C}/{p.D98}, " +
+                   $"infinite {p.DA0}, BFC {p.Bfc}, E14 {p.E14:X}, 92C {p.F92C:X}, pos {p.Pos}";
+        }
+
+        // every gathering point, drop and slinger ammo object of the stage is read once, during the first full pass
+        private sealed class FlagCount
+        {
+            public int Points, Flagged, FlaggedOn, Ammo, AmmoFlagged, Unread;
+            public readonly Dictionary<string, int> Items = new();
+        }
+        private FlagCount _flagCount;                                  // null = no log, or already written in this stage
+        private readonly SortedDictionary<int, int> _flagPicked = new();   // item -> pickups from points with the flag (session)
+
+        private void CountFlag(Point p)
+        {
+            var f = _flagCount;
+            var s = _gs;
+            if (!ReadGm(p.Owner, p.Cls.Gm014, s)) { f.Unread++; return; }
+            bool flag = (s.F92C & DrawFlag) != 0;
+            f.Points++;
+            if (s.Ammo == 1) { f.Ammo++; if (flag) f.AmmoFlagged++; }
+            if (!flag) return;
+            f.Flagged++;
+            if (p.Enabled > 0) f.FlaggedOn++;
+            string key = s.Ammo == 1 ? $"{p.Cls.Name} slinger ammo type {BI(_gmBlk, 0xDC0 - 0x280)}" : $"{p.Cls.Name} item {ItemGiven(s)}";
+            f.Items[key] = (f.Items.TryGetValue(key, out var n) ? n : 0) + 1;
+        }
+
+        private void WriteFlagCount()
+        {
+            var f = _flagCount;
+            _flagCount = null;
+            Write($"drawing flag (92C 0x2000) in stage {_stage}: {f.Flagged} of {f.Points} gathering points, drops and slinger ammo have it, {f.FlaggedOn} of them switched on" +
+                  $"{(f.Items.Count > 0 ? " [" + string.Join(", ", f.Items.OrderByDescending(kv => kv.Value).Take(20).Select(kv => $"{kv.Key} x{kv.Value}")) + "]" : "")}; " +
+                  $"slinger ammo {f.Ammo}, {f.AmmoFlagged} with it{(f.Unread > 0 ? $"; {f.Unread} not readable" : "")}");
+        }
+
         // ---------- the pickup decision (reads only) ----------
         // null = pick it now; "" = not a candidate at all (wrong kind, switched off, out of range, taken); otherwise why not.
         // the pickup range of a kind, -1 when the kind is switched off. The menu mod may change the ranges while the game
@@ -1063,10 +1099,11 @@ namespace PickupAll
             }
             if (p.Kind != 2) return $"gimmick of kind {p.Kind}";
             if (!p.Cls.KnownCode) return "a class with its own pickup code";
-            if (p.Cls.Shared && _multi && c.MultiplayerSkipShared) return "shared object: left to the team in multiplayer";
+            if (p.Cls.Shared && _others) return "shared object: left to the team";
             if (!p.GmRead) return "values not read";
             if ((p.F92C & 0x800) != 0) return "removed (92C 0x800)";
-            if ((p.F92C & 0x2000) != 0) return "button off (92C 0x2000)";
+            // 92C 0x2000 (DrawFlag) is no reason to refuse: the game sets it for drawing, from the materials of the point's
+            // model, and its own prompt and pickup code do not test it. Up to 1.2.0 such points were left where they are.
             if (p.Bfc == 1) return "taken (BFC 1)";
             if (p.DA0 != 0) return "a point that never runs out (infinite): not picked automatically";
             if (p.D9C == 0) return "no gathers left (D9C 0)";
@@ -1345,7 +1382,7 @@ namespace PickupAll
             int n = notAll == null ? (int)s.D9C : 1;
             uint startLeft = s.D9C;
             _lastStartLeft = (int)Math.Min(startLeft, 100u);
-            int taken = 0;
+            int taken = 0, countItem = 0, countBefore = 0;       // countItem: log only, the first item given
             string stop = null, firstReq = null;
             _partialKind = -1;
             for (int i = 0; i < n; i++)
@@ -1389,6 +1426,7 @@ namespace PickupAll
                 }
                 if (!PickupTimingOk(pl, reqCat, out var timing)) { stop = timing; if (i == 0) { result = timing; return Outcome.Refused; } break; }
                 uint before = s.D9C;
+                if (i == 0 && _w != null) { countItem = item; countBefore = _fCount(item, 0); }   // the pouch check above passed
                 string why = OneLot(pl, gm, true);
                 if (why != null) { stop = why; if (i == 0) { result = why; return Outcome.Failed; } break; }
                 taken++;
@@ -1400,7 +1438,8 @@ namespace PickupAll
             uint left = U32(gm + 0xD9C, 0xFFFFFFFF);
             result = $"{firstReq}; took {taken} of {startLeft} gather(s){(notAll != null ? $" (one at a time: {notAll})" : "")}{(stop != null ? $", stopped: {stop}" : "")}; " +
                      $"point now on {U8(gm + GmComp + 0x78, 0xFF)} BFC {I32(gm + 0xBFC, -1)} gathers left {left} E14 {U32(gm + 0xE14):X} 92C {U32(gm + 0x92C):X}" +
-                     ((U32(gm + 0x92C, 0) & 0x800) != 0 ? " (removed by the game: kill-on-pick)" : "");
+                     ((U32(gm + 0x92C, 0) & 0x800) != 0 ? " (removed by the game: kill-on-pick)" : "") +
+                     (countItem > 0 && PouchReady() ? $"; item {countItem} in the pouch {countBefore} -> {_fCount(countItem, 0)}" : "");
             if (taken > 0 && left == startLeft && U8(gm + GmComp + 0x78, 0) != 0) { _blocked.Add(p.Id); result += "; no progress: left alone for this stage"; }
             return taken > 0 ? Outcome.Picked : Outcome.Failed;
         }
@@ -1610,7 +1649,6 @@ namespace PickupAll
             var c = _config;
             if (!c.AutoSendMaterials || _matStopped || _matCalls >= c.AutoSendMaterialsMaxPerStage) return MatTry.No;
             if (_matNoHelp.Contains(item) || now < _matLogOnlyUntil) return MatTry.No;
-            if (_multi && !c.AutoSendMaterialsInMultiplayer) { Count("auto send materials: multiplayer (AutoSendMaterialsInMultiplayer off)"); return MatTry.No; }
             if (now - _lastMatAt < c.AutoSendMaterialsSeconds) return MatTry.NotNow;
             // the same waits as the automatic reset: PouchResetKey writes the pouch and the box
             if (now - _lastPickAt < c.AutoPouchResetAfterPickSeconds || now - _gameBusyAt < 2.0) return MatTry.NotNow;
@@ -1633,7 +1671,7 @@ namespace PickupAll
                 var x = e is TargetInvocationException t && t.InnerException != null ? t.InnerException : e;
                 err = $"error {x.GetType().Name}: {x.Message}";
             }
-            Write($"AUTO SEND MATERIALS ({(why == Outcome.PouchFull ? $"item {item} at its limit or would not fit" : $"no free slot for item {item}")}, pouch kind 2{note}{(_multi ? ", multiplayer" : "")}): " +
+            Write($"AUTO SEND MATERIALS ({(why == Outcome.PouchFull ? $"item {item} at its limit or would not fit" : $"no free slot for item {item}")}, pouch kind 2{note}{(_others ? ", other hunters are there" : "")}): " +
                   $"{r ?? (err != null ? "null (" + err + ")" : "null (PouchResetKey did nothing)")} ({_matCalls} this stage)");
             bool sent = r != null && r.StartsWith("sent ", StringComparison.Ordinal);
             bool logOnly = r != null && r.StartsWith("log only:", StringComparison.Ordinal);
@@ -1717,7 +1755,7 @@ namespace PickupAll
             public float LastDist, MinDist = 999f, MinDy;
             public double First, Last, InRangeSec;
             public bool InRange, WasInRange, Picked, Takeable;
-            public bool HeldOnPurpose;   // in reach while a gate held everything on purpose (read only, quest ended, SoloOnly in multiplayer)
+            public bool HeldOnPurpose;   // in reach while a gate held everything on purpose (read only, quest ended)
             public int Judged, GatedFrames, SeenPass;
             public string LastWhy, LastGate, LastTry;   // last judgement in reach, last gate, last pickup try (pouch, "cannot", ...)
             public double RefusedAt = -100;   // last time Refusal gave a reason (then judged again after 0.5 s)
@@ -1742,10 +1780,10 @@ namespace PickupAll
             if (p.Cat == Cat.Gather || p.Cat == Cat.Drop)
             {
                 if (!(p.GmRead && p.CompOk && p.Enabled != 0 && p.Bfc == 0 && p.D9C > 0 && (p.F92C & 0x800) == 0)) return false;
-                if (p.Kind != 2 || !p.Cls.KnownCode || p.DA0 != 0 || (p.F92C & 0x2000) != 0 || (p.E14 & 0x2000) != 0) return false;
+                if (p.Kind != 2 || !p.Cls.KnownCode || p.DA0 != 0 || (p.E14 & 0x2000) != 0) return false;
                 if (ItemLess.Contains(p.Item) || p.F8D8 == 0x84) return false;
                 if (p.Cat == Cat.Drop && p.DropType == 3) return false;                                   // slinger pile
-                if (p.Cls.Shared && _multi && _config.MultiplayerSkipShared) return false;
+                if (p.Cls.Shared && _others) return false;
                 if (_config.SkipItemIds.Count > 0)
                 {
                     int given = p.DA0 == 0 && p.D90 > 0 && p.D88 <= 15 && p.LotItem != 0 && p.LotCount > 0 ? p.LotItem : p.Item;
@@ -1820,7 +1858,7 @@ namespace PickupAll
         {
             _near.Remove(r.Id);
             if (r.Picked || _pickedIds.Contains(r.Id) || !r.WasInRange || !r.Takeable) return;
-            if (r.HeldOnPurpose) return;   // read only, quest ended, SoloOnly in multiplayer: left on purpose
+            if (r.HeldOnPurpose) return;   // read only, quest ended: left on purpose
             if (_leftLogged >= 200 || !_leftSeen.Add(r.Id)) return;    // once per point and stage
             _leftLogged++;
             Write($"LEFT UNTOUCHED: {CatName[(int)r.Cat]} {r.Cls} id {r.Id}: closest {r.MinDist:0.0} m (dy {r.MinDy:0.0}), in reach {r.InRangeSec:0.0} s, " +
@@ -1853,8 +1891,7 @@ namespace PickupAll
 
         // a gate that keeps everything on purpose: nothing left behind under it is a miss
         private bool OnPurpose(string gate) =>
-            gate == "read only" || gate == "quest ended" || gate == "every kind off" || gate == "functions not as expected"
-            || (_multi && _config.SoloOnly && gate != "too soon");
+            gate == "read only" || gate == "quest ended" || gate == "every kind off" || gate == "functions not as expected";
 
         // why Refusal said "" (not picked, nothing to report) for a point
         private string SilentWhy(Point p)
@@ -2030,6 +2067,7 @@ namespace PickupAll
                 if (!ReadPoint(_tbl, i * EntrySize, _cursor + i, pp, false, out var p)) { _pass.Unreadable++; continue; }
                 _pass.KindAll[p.Kind >= 0 && p.Kind <= 5 ? p.Kind : 6]++;
                 if (_classSeen.Add(p.Cls.Vtable)) WriteClass(p);
+                if (_flagCount != null && p.Cls.Gm) CountFlag(p);
                 if (_watch.Count > 0 && p.Cls.Trace && _watch.ContainsKey(p.Id)) WatchSeen(p, now);
                 if (p.Dist <= c.RangeMeters)
                 {
@@ -2053,7 +2091,8 @@ namespace PickupAll
                 _nextReasons = now + 30.0;
                 if (_reasons.Count > 0)
                     Write($"not picked in the last 30 s: {string.Join(", ", _reasons.OrderByDescending(kv => kv.Value).Take(10).Select(kv => $"{kv.Key} x{kv.Value}"))}; " +
-                          $"picked so far: drops {_picked[(int)Cat.Drop]}, gathering {_picked[(int)Cat.Gather]} ({_lotsTaken} gathers), tracks {_picked[(int)Cat.Track]}, insects {_picked[(int)Cat.Insect]}");
+                          $"picked so far: drops {_picked[(int)Cat.Drop]}, gathering {_picked[(int)Cat.Gather]} ({_lotsTaken} gathers), tracks {_picked[(int)Cat.Track]}, insects {_picked[(int)Cat.Insect]}" +
+                          $"{(_flagPicked.Count > 0 ? "; from points with 92C 0x2000: " + string.Join(", ", _flagPicked.Select(kv => $"item {kv.Key} x{kv.Value}")) : "")}");
                 _reasons.Clear();
                 foreach (var key in _recent.Where(kv => kv.Value < now).Select(kv => kv.Key).ToList()) _recent.Remove(key);
                 if (_tracksTaken.Count > 4096) _tracksTaken.Clear();
@@ -2087,7 +2126,7 @@ namespace PickupAll
                 if (nr != null) nr.RefusedAt = now;   // the near list judges it again after 0.5 s, not every frame
                 if (countRefusal) Count(why);         // counted by the slice only, once per pass
                 if (_refusedSeen.Count < 80 && _refusedSeen.Add(p.Id))
-                    Write($"not picked: {CatName[(int)p.Cat]} {p.Cls.Name} id {p.Id} at {p.Dist:0.0} m (dy {p.Dy:0.0}): {why}");
+                    Write($"not picked: {CatName[(int)p.Cat]} {p.Cls.Name} id {p.Id} at {p.Dist:0.0} m (dy {p.Dy:0.0}): {why}{GmText(p, "values")}");
                 return false;
             }
             // pick it up now (at most one per frame), with what was read in this frame
@@ -2126,7 +2165,12 @@ namespace PickupAll
                 }
                 else { _pickCount.Remove(p.Id); _runStart.Remove(p.Id); }
                 _recent[p.Id] = now + (stillOn ? 1.0 : 3.0);
-                Write($"PICK {CatName[(int)p.Cat]} {p.Cls.Name} id {p.Id} at {p.Dist:0.0} m (dy {p.Dy:0.0}): {result}{(stillOn ? $"; still on after {times} pickup(s)" : "")} (stage {_stage})");
+                Write($"PICK {CatName[(int)p.Cat]} {p.Cls.Name} id {p.Id} at {p.Dist:0.0} m (dy {p.Dy:0.0}): {result}{(stillOn ? $"; still on after {times} pickup(s)" : "")} (stage {_stage}){GmText(p, "before")}");
+                if (_w != null && p.GmRead && (p.F92C & DrawFlag) != 0)
+                {
+                    int given = p.DA0 == 0 && p.D90 > 0 && p.D88 <= 15 && p.LotItem != 0 && p.LotCount > 0 ? p.LotItem : p.Item;
+                    _flagPicked[given] = (_flagPicked.TryGetValue(given, out var fp) ? fp : 0) + 1;
+                }
                 if (p.Cat == Cat.Track) StartWatch(p.Id, "plugin", now, TraceState(p.Owner));
                 if (stillOn && times >= Math.Max(_config.MaxPicksPerPoint, (_runStart.TryGetValue(p.Id, out var rs) ? rs : 0) + 1))
                 {
@@ -2143,7 +2187,7 @@ namespace PickupAll
                 if (pouch)
                 {
                     if (_refusedSeen.Count < 80 && _refusedSeen.Add(p.Id))
-                        Write($"not picked (pouch): {CatName[(int)p.Cat]} {p.Cls.Name} id {p.Id} at {p.Dist:0.0} m: {result}");
+                        Write($"not picked (pouch): {CatName[(int)p.Cat]} {p.Cls.Name} id {p.Id} at {p.Dist:0.0} m: {result}{GmText(p, "values")}");
                     if (_lastKind == 2)
                     {
                         // the material pouch: PouchResetKey sends the materials to the item box
@@ -2156,9 +2200,9 @@ namespace PickupAll
                 else if (res == Outcome.Refused)
                 {
                     if (_refusedSeen.Count < 80 && _refusedSeen.Add(p.Id))
-                        Write($"not picked: {CatName[(int)p.Cat]} {p.Cls.Name} id {p.Id} at {p.Dist:0.0} m: {result}");
+                        Write($"not picked: {CatName[(int)p.Cat]} {p.Cls.Name} id {p.Id} at {p.Dist:0.0} m: {result}{GmText(p, "values")}");
                 }
-                else Write($"pick failed: {CatName[(int)p.Cat]} {p.Cls.Name} id {p.Id} at {p.Dist:0.0} m: {result}");
+                else Write($"pick failed: {CatName[(int)p.Cat]} {p.Cls.Name} id {p.Id} at {p.Dist:0.0} m: {result}{GmText(p, "values")}");
             }
             return true;
         }
@@ -2181,6 +2225,7 @@ namespace PickupAll
             var s = _pass;
             _pass = new PassStats();
             if (s.Frames == 0) return;
+            if (_flagCount != null) WriteFlagCount();
             double now = Now;
             var near = new List<string>();
             for (int k = 0; k < NCat; k++)
@@ -2293,6 +2338,7 @@ namespace PickupAll
 
         public void OnUpdate(float deltaTime)
         {
+            EmbeddedModMenu.EmbeddedMenu.Update();
             try
             {
                 var c = _config;
