@@ -1,4 +1,4 @@
-# Pickup All (PickupAll) 1.2.1
+# Pickup All (PickupAll) 1.2.2
 
 Walk near gathering points, items on the ground, glowing monster drops, tracks and insect spots, and they are picked up automatically. Items that do not fit in your pouch are left where they are.
 
@@ -82,6 +82,7 @@ Distances are in metres, times in seconds.
 - It works in multiplayer with the same settings and at the same speed as in solo play. Other players do not see your hunter pick anything up. It changes nothing of other players.
 - Objects that are gone for the whole team once one hunter takes them are left to the team while other hunters are there.
 - It picks things up faster and from farther away than by hand, which is an advantage.
+- After the quest goal is reached or the quest fails, it goes on until the countdown is over, alone and online. If you stay in the same area after the quest, it starts again about 3 seconds after the area has loaded.
 
 ## Known issues
 
@@ -164,6 +165,7 @@ Source: https://github.com/LoneWolfYamamoto/PickupAll
 
 - マルチプレイでもソロと同じ設定、同じ速さで拾います。1 人が取ると全員の分がなくなる物は、ほかのハンターがいる間は仲間に残します。ほかのプレイヤーの画面でも、自分のハンターは拾う動作をしません。ほかのプレイヤーの物は何も変えません。
 - 手で拾うより速く、遠くから拾えるので有利になります。
+- クエストの目標を達成したあとや失敗したあとも、カウントダウンが終わるまで拾います。ソロでもオンラインでも同じです。クエストのあと同じ場所の探索に残ったときは、読み込みが終わって約 3 秒で、また拾い始めます。
 
 ### 注意点
 

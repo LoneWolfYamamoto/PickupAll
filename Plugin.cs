@@ -1,4 +1,4 @@
-// Pickup All (PickupAll) 1.2.1
+// Pickup All (PickupAll) 1.2.2
 // SharpPluginLoader 2.0.0 plugin for Monster Hunter: World Iceborne, PC, game version 15.23 (build 421810).
 //
 // Picks up, as soon as the hunter is near: glowing monster drops, tracks, gathering points and items on the ground,
@@ -36,6 +36,8 @@
 //   - It works the same alone and with other hunters: no setting and no speed depends on it (1.2.1). One thing is always
 //     left alone while other hunters are there: an object the whole team shares (the first hunter to take it uses it up
 //     for everyone) is left to the team.
+//   - After the goal of a quest is reached or the quest has failed it goes on until the results begin, alone and online. When
+//     the hunter stays in the same stage after the quest, it goes on there once the stage has been loaded again (1.2.2).
 //   - Logging is off by default (WriteLog). Then the plugin creates no log file or folder of its own.
 //
 // Where the pickup points come from: the game keeps every object that can show a button prompt in one table and picks
@@ -170,12 +172,12 @@ namespace PickupAll
     {
         public string Name => "PickupAll";
         public string Author => "LoneWolfYamamoto";
-        private const string Ver = "1.2.1";
+        private const string Ver = "1.2.2";
         private const uint Build421810 = 0x66D13CB6;
         private const int NCat = 7;
 
         // ---------- game code and data used (offsets from the exe start, build 421810 only) ----------
-        private const long RvaPopMgr = 0x500CDA0, RvaPlayerMgr = 0x500ECA0, RvaPad = 0x51C4558, RvaNet = 0x51C46B8;
+        private const long RvaPopMgr = 0x500CDA0, RvaPlayerMgr = 0x500ECA0, RvaPad = 0x51C4558, RvaNet = 0x51C46B8, RvaQuest = 0x500ED30;
         private const int EntryBase = 0x40, EntrySize = 0xA0, CountOff = 0x3A9C0, MaxEntries = 0x5DC;
         private const int EOwner = 0x40, EFiller = 0x38, ECategory = 0x80, EKind = 0x88, EId = 0x8C;
         private const int GmComp = 0x480, TraceComp = 0x290, TraceData = 0x260;
@@ -616,7 +618,7 @@ namespace PickupAll
         private int _stage = -2;
         private long _lastPlayer;
         private double _stageAt, _playerAt, _nextStageRead;
-        private volatile bool _questEnding;
+        private bool _questEnding;
 
         private long AreaPtr()
         {
@@ -646,6 +648,78 @@ namespace PickupAll
                 _playerAt = now;
                 NewStage();
             }
+        }
+
+        // ---------- the quest (reads only) ----------
+        // Followed once per frame by the game's own numbers, not by the quest events of SharpPluginLoader: of a goal or a failure it tells only
+        // online, and it tells of everything just before the game changes its numbers. The events only go to the log.
+        //   sQuest +0x54, the state: 0 none, 1 accepted, 2 running, 3 and 4 goal reached, 5 failed, 6 abandoned, 7 returned from
+        //   sQuest +0x38, the phase: 2 running, 4 the count-down after the end, more than 4 the results
+        // The goal or a failure alone does not end anything: the hunter can walk about until the count-down is over. A quest is over here when its
+        // results begin and when it is abandoned, returned from or left. Then nothing more is picked up until another stage or a new quest, or
+        // until the same stage is loaded again without a quest (the hunter stayed there).
+        private int _questState = -1, _questId = -1;   // as in the last frame, -1 = not read yet
+        private bool _loadsAgain;                      // the same stage is loaded again after a quest
+
+        private void FollowQuest(double now)
+        {
+            long q = Ptr(_exe + RvaQuest);
+            if (q == 0 || !TryRead(q + 0x54, out int state) || !TryRead(q + 0x38, out int phase) || !TryRead(q + 0x4C, out int id)) return;
+            if (state >= 0 && state <= 7 && (state == 0 || id != -1))   // (a state without a number: the game is accepting the quest just now)
+            {
+                bool left = _questState >= 2 && (state < 2 || id != _questId);
+                bool entered = state >= 2 && _questState >= 0 && (left || _questState < 2 || (state == 2 && _questState > 2));
+                bool ended = state > 2 && (entered || _questState == 2);
+                if (left) { _questEnding = true; Write($"quest {_questId} is left: nothing more is picked up in this stage"); }
+                if (entered && _questEnding) WorkAgain(now, $"quest {id} begins");
+                if (ended)
+                {
+                    if (state >= 6) _questEnding = true;
+                    Write($"quest {id}: {(state >= 6 ? "given up or returned from: nothing more is picked up in this stage" : state == 5 ? "failed" : "goal reached")}");
+                }
+                _questState = state;
+                _questId = id;
+            }
+            if (state > 2 && phase > 4 && !_questEnding)
+            {
+                _questEnding = true;
+                Write($"the results of quest {id} begin: nothing more is picked up in this stage");
+            }
+
+            if (!_questEnding && !_loadsAgain) return;
+            bool loads = SameStageLoads();
+            if (_questEnding && loads && state < 2)
+            {
+                _loadsAgain = true;
+                WorkAgain(now, "the same stage is loaded again after the quest");
+            }
+            if (loads && _loadsAgain) _stageAt = now;   // SettleSeconds count from the end of the loading
+            else if (now - _stageAt >= _config.SettleSeconds) _loadsAgain = false;
+        }
+
+        private void WorkAgain(double now, string why)
+        {
+            _questEnding = false;
+            _stageAt = now;
+            NewStage();
+            Write($"{why}: things are picked up again");
+        }
+
+        // The stage in which the hunter is gets loaded again. Its number stays the same: the change is pending for one frame, after that one of
+        // the areas is not loaded for some seconds.
+        private bool SameStageLoads()
+        {
+            long a = AreaPtr();
+            int s = a != 0 ? I32(a + 0xD328, -1) : -1;
+            if (s <= 0 || s != _stage || I32(a + 0xD320, -1) != s) return false;
+            if (U8(a + 0xD330, 0) != 0) return true;
+            int areas = Math.Min(8, I32(a + 0x803C, 0));
+            for (int i = 0; i < areas; i++)
+            {
+                long ar = Ptr(a + 0x8048 + i * 8L);
+                if (ar != 0 && U8(ar + 0x38, 1) == 0) return true;
+            }
+            return false;
         }
 
         private void NewStage()
@@ -2344,6 +2418,7 @@ namespace PickupAll
                 var c = _config;
                 if (c == null || !_ok) return;
                 double now = Now;
+                FollowQuest(now);   // also while the mod is switched off
                 bool front = GameInFront();
                 bool dump = Edge(_vkDump, front, ref _dumpWas);
                 if (!c.Enabled && !dump) return;
@@ -2399,11 +2474,12 @@ namespace PickupAll
             }
         }
 
-        public void OnQuestComplete(int questId) { try { _questEnding = true; Write($"quest complete {questId}"); } catch { } }
-        public void OnQuestFail(int questId) { try { _questEnding = true; Write($"quest fail {questId}"); } catch { } }
-        public void OnQuestAbandon(int questId) { try { _questEnding = true; Write($"quest abandon {questId}"); } catch { } }
-        public void OnQuestReturn(int questId) { try { _questEnding = true; Write($"quest return {questId}"); } catch { } }
-        public void OnQuestLeave(int questId) { try { _questEnding = true; Write($"quest leave {questId}"); } catch { } }
+        // only for the log, see FollowQuest
+        public void OnQuestComplete(int questId) { try { Write($"quest complete {questId}"); } catch { } }
+        public void OnQuestFail(int questId) { try { Write($"quest fail {questId}"); } catch { } }
+        public void OnQuestAbandon(int questId) { try { Write($"quest abandon {questId}"); } catch { } }
+        public void OnQuestReturn(int questId) { try { Write($"quest return {questId}"); } catch { } }
+        public void OnQuestLeave(int questId) { try { Write($"quest leave {questId}"); } catch { } }
         public void OnQuestEnter(int questId) { try { Write($"quest enter {questId}"); } catch { } }
     }
 }
